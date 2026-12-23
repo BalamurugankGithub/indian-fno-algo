@@ -16,7 +16,6 @@ def test_provider_status_does_not_expose_credentials(monkeypatch):
     dhan = next(item for item in body["providers"] if item["provider_id"] == "DHAN")
     assert dhan["readiness"] == "READY_FOR_CONNECTION"
     assert dhan["credentials_ready"] is True
-    assert dhan["credentials_ready"] is False
     assert dhan["can_connect"] is False
     assert dhan["live_connection_implemented"] is False
     assert "private-token" not in response.text
@@ -30,4 +29,5 @@ def test_provider_status_defaults_dhan_to_disabled(monkeypatch):
     response = client.get("/api/v1/providers/status")
     dhan = next(item for item in response.json()["providers"] if item["provider_id"] == "DHAN")
     assert dhan["readiness"] == "DISABLED"
+    assert dhan["credentials_ready"] is False
     assert dhan["can_connect"] is False
