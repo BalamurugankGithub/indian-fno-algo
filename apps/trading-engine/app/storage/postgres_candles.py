@@ -1,5 +1,6 @@
 import os
 from datetime import datetime, timezone
+from decimal import Decimal
 from typing import Iterable
 
 import psycopg
@@ -75,6 +76,7 @@ class PostgresCandleRepository:
         expiry: str | None = None,
         instrument_type: str | None = None,
         option_type: str | None = None,
+        strike_price: Decimal | None = None,
     ) -> list[dict]:
         clauses = ["is_active = TRUE", "segment = 'DERIVATIVES'"]
         params: list = []
@@ -90,6 +92,9 @@ class PostgresCandleRepository:
         if option_type:
             clauses.append("option_type = %s")
             params.append(option_type)
+        if strike_price is not None:
+            clauses.append("strike_price = %s")
+            params.append(strike_price)
         query = """
             SELECT instrument_id, exchange, segment, instrument_type,
                    trading_symbol, underlying_symbol, expiry_date,
