@@ -9,6 +9,7 @@ from starlette.concurrency import run_in_threadpool
 from app.contracts.market_data import CandleInterval
 from app.contracts.market_data_replay import PaperMarketDataReplayRequest
 from app.providers.replay import PostgresCandleReplayProvider
+from app.providers.dhan import DhanSettings
 from app.contracts.backtesting import BacktestRequest
 from app.contracts.derivative_backtesting import DerivativeBacktestRequest
 from app.contracts.strategy_signals import StrategySignalRequest
@@ -36,6 +37,31 @@ app = FastAPI(
     version="0.4.0",
     description="Quantitative calculations and backtesting API. No live order execution.",
 )
+
+
+@app.get("/api/v1/providers/status")
+def provider_status() -> dict:
+    """Expose non-secret readiness for configured market-data providers."""
+    dhan = DhanSettings.from_env()
+    return {
+        "providers": [
+            {
+                "provider_id": "DHAN",
+                "enabled": dhan.enabled,
+                "readiness": dhan.readiness,
+                "can_connect": dhan.can_connect,
+                "live_connection_implemented": False,
+            },
+            {
+                "provider_id": "POSTGRES_REPLAY",
+                "enabled": True,
+                "readiness": "AVAILABLE",
+                "can_connect": True,
+                "live_connection_implemented": True,
+            },
+        ],
+        "live_order_execution": "DISABLED",
+    }
 
 
 @app.get("/health")
