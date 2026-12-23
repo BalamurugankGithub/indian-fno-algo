@@ -48,6 +48,4 @@ See [the CSV ingestion guide](docs/architecture/csv-market-data-ingestion.md)
 and the synthetic sample at
 `apps/trading-engine/samples/market-data/nifty-5m-simulated.csv`.
 
-This endpoint validates and previews data only. PostgreSQL persistence and
-backtesting integration are subsequent steps; live order execution is not
-implemented.
+The Python service validates and transactionally persists accepted candles in PostgreSQL. Spring Boot now provides a gateway for CSV validation/import, candle retrieval and enabled-underlying lookup. Live order execution is not implemented.
