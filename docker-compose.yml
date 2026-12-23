@@ -32,7 +32,7 @@ services:
     build: ./apps/backend
     container_name: indian-fno-backend
     environment:
-      TRADING_ENGINE_URL: http://trading-engine:8000
+      TRADING_ENGINE_BASE_URL: http://trading-engine:8000
     ports:
       - "${BACKEND_PORT:-8080}:8080"
     depends_on:
