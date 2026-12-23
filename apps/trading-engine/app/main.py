@@ -1,4 +1,5 @@
 from datetime import datetime
+from decimal import Decimal
 
 import psycopg
 from fastapi import FastAPI, HTTPException, Query, Request
@@ -154,6 +155,7 @@ def list_derivative_contracts(
     expiry: str | None = None,
     instrument_type: str | None = Query(default=None, pattern="^(FUTURE|OPTION)$"),
     option_type: str | None = Query(default=None, pattern="^(CE|PE)$"),
+    strike_price: Decimal | None = Query(default=None, gt=0),
 ) -> dict:
     enabled = {item.symbol for item in get_enabled_underlyings()}
     if underlying and underlying not in enabled:
@@ -168,6 +170,7 @@ def list_derivative_contracts(
             contracts.extend(repository.list_contracts(
                 underlying=symbol, expiry=expiry,
                 instrument_type=instrument_type, option_type=option_type,
+                strike_price=strike_price,
             ))
     except RuntimeError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
