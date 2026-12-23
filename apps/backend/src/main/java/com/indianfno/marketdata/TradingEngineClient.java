@@ -52,7 +52,7 @@ public class TradingEngineClient {
                 .body(requestJson));
     }
 
-    public ResponseEntity<String> getUnderlyings() {
+    public ResponseEntity<String> runBacktest(String requestJson) {\n        return execute(client.post()\n                .uri("/api/v1/backtests/run")\n                .contentType(MediaType.APPLICATION_JSON)\n                .body(requestJson));\n    }\n\n    public ResponseEntity<String> getUnderlyings() {
         return execute(client.get().uri("/api/v1/universe/underlyings"));
     }
 
