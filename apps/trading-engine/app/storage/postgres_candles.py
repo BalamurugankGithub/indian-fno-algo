@@ -5,40 +5,128 @@ from typing import Iterable
 import psycopg
 from psycopg.rows import dict_row
 
-from app.contracts.market_data import Candle
+from app.contracts.market_data import Candle, Instrument
 from app.universe import UnderlyingConfig
 
 
 class PostgresCandleRepository:
-    """PostgreSQL persistence for canonical candles.
-
-    Every import runs in one transaction. Existing primary-key records are
-    retained and counted as skipped; imports are idempotent.
-    """
+    """PostgreSQL persistence for canonical instruments and candles."""
 
     def __init__(self, database_url: str | None = None):
         self.database_url = database_url or os.getenv("DATABASE_URL")
         if not self.database_url:
             raise RuntimeError("DATABASE_URL is not configured")
 
+    def save_contracts(self, contracts: list[Instrument]) -> int:
+        """Atomically upsert validated derivative contract metadata."""
+        if not contracts:
+            return 0
+        with psycopg.connect(self.database_url) as connection:
+            with connection.cursor() as cursor:
+                for item in contracts:
+                    cursor.execute(
+                        """
+                        INSERT INTO instruments (
+                            instrument_id, exchange, segment, instrument_type,
+                            trading_symbol, underlying_symbol, expiry_date,
+                            strike_price, option_type, lot_size, tick_size, is_active
+                        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                        ON CONFLICT (instrument_id) DO UPDATE SET
+                            exchange = EXCLUDED.exchange,
+                            segment = EXCLUDED.segment,
+                            instrument_type = EXCLUDED.instrument_type,
+                            trading_symbol = EXCLUDED.trading_symbol,
+                            underlying_symbol = EXCLUDED.underlying_symbol,
+                            expiry_date = EXCLUDED.expiry_date,
+                            strike_price = EXCLUDED.strike_price,
+                            option_type = EXCLUDED.option_type,
+                            lot_size = EXCLUDED.lot_size,
+                            tick_size = EXCLUDED.tick_size,
+                            is_active = EXCLUDED.is_active,
+                            updated_at = NOW()
+                        """,
+                        (
+                            item.instrument_id, item.exchange.value, item.segment.value,
+                            item.instrument_type.value, item.trading_symbol,
+                            item.underlying_symbol, item.expiry_date, item.strike_price,
+                            item.option_type.value if item.option_type else None,
+                            item.lot_size, item.tick_size, item.is_active,
+                        ),
+                    )
+        return len(contracts)
+
+    def get_active_instrument_ids(self, enabled_underlyings: Iterable[UnderlyingConfig]) -> set[str]:
+        index_ids = {f"{item.exchange}:{item.symbol}:INDEX" for item in enabled_underlyings}
+        symbols = {item.symbol for item in enabled_underlyings}
+        with psycopg.connect(self.database_url) as connection:
+            rows = connection.execute(
+                """
+                SELECT instrument_id FROM instruments
+                WHERE is_active = TRUE AND segment = 'DERIVATIVES'
+                  AND underlying_symbol = ANY(%s)
+                """,
+                (list(symbols),),
+            ).fetchall()
+        return index_ids | {row[0] for row in rows}
+
+    def list_contracts(
+        self,
+        underlying: str | None = None,
+        expiry: str | None = None,
+        instrument_type: str | None = None,
+        option_type: str | None = None,
+    ) -> list[dict]:
+        clauses = ["is_active = TRUE", "segment = 'DERIVATIVES'"]
+        params: list = []
+        if underlying:
+            clauses.append("underlying_symbol = %s")
+            params.append(underlying)
+        if expiry:
+            clauses.append("expiry_date = %s")
+            params.append(expiry)
+        if instrument_type:
+            clauses.append("instrument_type = %s")
+            params.append(instrument_type)
+        if option_type:
+            clauses.append("option_type = %s")
+            params.append(option_type)
+        query = """
+            SELECT instrument_id, exchange, segment, instrument_type,
+                   trading_symbol, underlying_symbol, expiry_date,
+                   strike_price, option_type, lot_size, tick_size, is_active
+            FROM instruments WHERE """ + " AND ".join(clauses) + """
+            ORDER BY underlying_symbol, expiry_date, instrument_type, strike_price, option_type
+        """
+        with psycopg.connect(self.database_url, row_factory=dict_row) as connection:
+            return [dict(row) for row in connection.execute(query, params).fetchall()]
+
     def save_candles(
         self,
         candles: list[Candle],
         enabled_underlyings: Iterable[UnderlyingConfig],
     ) -> dict[str, int]:
-        instrument_map = {
+        underlyings = list(enabled_underlyings)
+        index_map = {
             f"{item.exchange}:{item.symbol}:INDEX": item
-            for item in enabled_underlyings
+            for item in underlyings
         }
-        unknown = sorted({c.instrument_id for c in candles} - set(instrument_map))
-        if unknown:
-            raise ValueError(f"Unknown or disabled instruments: {', '.join(unknown)}")
-
-        inserted = 0
         with psycopg.connect(self.database_url) as connection:
             with connection.cursor() as cursor:
-                for instrument_id in sorted({c.instrument_id for c in candles}):
-                    item = instrument_map[instrument_id]
+                derivative_rows = cursor.execute(
+                    """
+                    SELECT instrument_id FROM instruments
+                    WHERE is_active = TRUE AND segment = 'DERIVATIVES'
+                      AND underlying_symbol = ANY(%s)
+                    """,
+                    ([item.symbol for item in underlyings],),
+                ).fetchall()
+                allowed_ids = set(index_map) | {row[0] for row in derivative_rows}
+                unknown = sorted({c.instrument_id for c in candles} - allowed_ids)
+                if unknown:
+                    raise ValueError(f"Unknown or disabled instruments: {', '.join(unknown)}")
+
+                for instrument_id in sorted({c.instrument_id for c in candles} & set(index_map)):
+                    item = index_map[instrument_id]
                     cursor.execute(
                         """
                         INSERT INTO instruments (
@@ -55,6 +143,7 @@ class PostgresCandleRepository:
                         (instrument_id, item.exchange, item.symbol, item.symbol),
                     )
 
+                inserted = 0
                 for candle in candles:
                     cursor.execute(
                         """
@@ -65,23 +154,15 @@ class PostgresCandleRepository:
                         ON CONFLICT (instrument_id, interval, candle_time) DO NOTHING
                         """,
                         (
-                            candle.instrument_id,
-                            candle.interval.value,
+                            candle.instrument_id, candle.interval.value,
                             candle.timestamp.astimezone(timezone.utc),
-                            candle.open,
-                            candle.high,
-                            candle.low,
-                            candle.close,
-                            candle.volume,
-                            candle.source.value,
+                            candle.open, candle.high, candle.low, candle.close,
+                            candle.volume, candle.source.value,
                         ),
                     )
                     inserted += cursor.rowcount
 
-        return {
-            "inserted_rows": inserted,
-            "skipped_existing_rows": len(candles) - inserted,
-        }
+        return {"inserted_rows": inserted, "skipped_existing_rows": len(candles) - inserted}
 
     def get_candles(
         self,
@@ -104,20 +185,11 @@ class PostgresCandleRepository:
                 SELECT instrument_id, interval, candle_time AS timestamp,
                        open, high, low, close, volume, source
                 FROM candles
-                WHERE instrument_id = %s
-                  AND interval = %s
-                  AND candle_time >= %s
-                  AND candle_time < %s
-                ORDER BY candle_time ASC
-                LIMIT %s
+                WHERE instrument_id = %s AND interval = %s
+                  AND candle_time >= %s AND candle_time < %s
+                ORDER BY candle_time ASC LIMIT %s
                 """,
-                (
-                    instrument_id,
-                    interval,
-                    start.astimezone(timezone.utc),
-                    end.astimezone(timezone.utc),
-                    limit,
-                ),
+                (instrument_id, interval, start.astimezone(timezone.utc),
+                 end.astimezone(timezone.utc), limit),
             ).fetchall()
-
         return [Candle.model_validate(row) for row in rows]
