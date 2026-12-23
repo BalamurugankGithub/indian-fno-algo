@@ -67,6 +67,34 @@ class MarketDataControllerTest {
     }
 
     @Test
+    void contractMasterValidationEndpointForwardsCsv() throws Exception {
+        when(tradingEngine.validateContractMaster(anyString()))
+                .thenReturn(ResponseEntity.ok()
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .body("{\"accepted_rows\":1}"));
+
+        mvc.perform(post("/api/v1/contracts/import/validate")
+                        .contentType("text/csv")
+                        .content("instrument_id,exchange"))
+                .andExpect(status().isOk())
+                .andExpect(content().json("{\"accepted_rows\":1}"));
+    }
+
+    @Test
+    void contractMasterImportEndpointForwardsCsv() throws Exception {
+        when(tradingEngine.importContractMaster(anyString()))
+                .thenReturn(ResponseEntity.ok()
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .body("{\"upserted_contracts\":1}"));
+
+        mvc.perform(post("/api/v1/contracts/import")
+                        .contentType("text/csv")
+                        .content("instrument_id,exchange"))
+                .andExpect(status().isOk())
+                .andExpect(content().json("{\"upserted_contracts\":1}"));
+    }
+
+    @Test
     void importEndpointPreservesTradingEngineErrorStatus() throws Exception {
         when(tradingEngine.importCsv(anyString()))
                 .thenReturn(ResponseEntity.unprocessableEntity()
