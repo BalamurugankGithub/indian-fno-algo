@@ -92,3 +92,8 @@ A versioned EMA-crossover signal endpoint is available at `POST /api/v1/strategi
 
 The research engine supports lot-sized historical backtests for registered long-option contracts (CE and PE) using actual imported contract candles. It reads expiry, strike, option type and lot size from the PostgreSQL contract registry and exposes `POST /api/v1/backtests/derivatives/run`. Futures, short options, expiry settlement and live execution are not supported. See [derivative backtesting](docs/architecture/derivative-backtesting.md).
 
+
+
+## Provider-independent market-data replay
+
+A common `MarketDataProvider` interface and PostgreSQL historical replay adapter are available. `POST /api/v1/market-data/replay/paper` replays stored canonical candles through an existing paper account; it is historical replay only and cannot place live orders. A live broker adapter will be added only after official API access and market-data permissions are verified. See [the provider pipeline guide](docs/architecture/market-data-provider-pipeline.md).
