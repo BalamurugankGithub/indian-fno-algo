@@ -7,6 +7,8 @@ from fastapi import FastAPI, HTTPException, Query, Request
 from starlette.concurrency import run_in_threadpool
 
 from app.contracts.market_data import CandleInterval
+from app.contracts.market_data_replay import PaperMarketDataReplayRequest
+from app.providers.replay import PostgresCandleReplayProvider
 from app.contracts.backtesting import BacktestRequest
 from app.contracts.derivative_backtesting import DerivativeBacktestRequest
 from app.contracts.strategy_signals import StrategySignalRequest
@@ -291,6 +293,53 @@ def process_paper_candle(request: PaperCandleProcessRequest) -> dict:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except psycopg.Error as exc:
         raise HTTPException(status_code=503, detail="Paper candle processing failed; transaction rolled back") from exc
+
+
+@app.post("/api/v1/market-data/replay/paper")
+def replay_market_data_into_paper_account(request: PaperMarketDataReplayRequest) -> dict:
+    """Replay stored canonical candles through the paper-trading lifecycle.
+
+    This is deterministic historical replay, not a live market-data connection.
+    Each candle is processed in timestamp order and the paper repository's
+    per-account watermark prevents duplicate or out-of-order processing.
+    """
+    if request.instrument_id not in _allowed_instrument_ids():
+        raise HTTPException(status_code=404, detail="Unknown or disabled instrument_id")
+    try:
+        provider = PostgresCandleReplayProvider()
+        repository = PaperTradingRepository()
+        processed = []
+        for candle in provider.iter_candles(
+            instrument_id=request.instrument_id,
+            interval=request.interval,
+            start=request.start,
+            end=request.end,
+            limit=request.limit,
+        ):
+            result = repository.process_candle(
+                request.account_id, candle, get_enabled_underlyings()
+            )
+            processed.append({
+                "timestamp": candle.timestamp,
+                "instrument_id": candle.instrument_id,
+                "result": result,
+            })
+        return {
+            "status": "REPLAYED" if processed else "NO_DATA",
+            "provider": provider.provider_id,
+            "account_id": request.account_id,
+            "instrument_id": request.instrument_id,
+            "interval": request.interval.value,
+            "processed_candles": len(processed),
+            "results": processed,
+            "execution_mode": "PAPER_ONLY",
+        }
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except psycopg.Error as exc:
+        raise HTTPException(status_code=503, detail="Market-data replay failed; the current candle transaction was rolled back") from exc
 
 
 @app.get("/api/v1/paper/accounts/{account_id}")
