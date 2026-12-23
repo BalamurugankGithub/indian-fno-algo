@@ -44,10 +44,7 @@ class DataSource(str, Enum):
 
 
 class Instrument(BaseModel):
-    """Canonical instrument identity; provider tokens belong in adapter mappings."""
-
     model_config = ConfigDict(extra="forbid")
-
     instrument_id: str = Field(min_length=1, max_length=100)
     exchange: Exchange = Exchange.NSE
     segment: MarketSegment
@@ -63,9 +60,10 @@ class Instrument(BaseModel):
 
     @model_validator(mode="after")
     def validate_derivative_fields(self):
-        if self.instrument_type == InstrumentType.OPTION:
-            if self.expiry_date is None or self.strike_price is None or self.option_type is None:
-                raise ValueError("Options require expiry_date, strike_price and option_type")
+        if self.instrument_type == InstrumentType.OPTION and not all(
+            (self.expiry_date, self.strike_price, self.option_type)
+        ):
+            raise ValueError("Options require expiry_date, strike_price and option_type")
         if self.instrument_type == InstrumentType.FUTURE and self.expiry_date is None:
             raise ValueError("Futures require expiry_date")
         if self.segment == MarketSegment.DERIVATIVES and self.instrument_type not in {
@@ -76,13 +74,10 @@ class Instrument(BaseModel):
 
 
 class Candle(BaseModel):
-    """Canonical OHLCV bar. timestamp is the bar-open time in UTC."""
-
     model_config = ConfigDict(extra="forbid")
-
     instrument_id: str = Field(min_length=1, max_length=100)
     interval: CandleInterval
-    timestamp: datetime
+    timestamp: datetime  # bar-open time; normalized to UTC by ingestion
     open: Decimal = Field(ge=0)
     high: Decimal = Field(ge=0)
     low: Decimal = Field(ge=0)
