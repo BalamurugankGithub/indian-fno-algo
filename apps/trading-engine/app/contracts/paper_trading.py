@@ -57,6 +57,7 @@ class PaperExitOrderRequest(BaseModel):
 
 
 class PaperCandleProcessRequest(BaseModel):
+    account_id: str = Field(min_length=1, max_length=64)
     candle: Candle
 
 
