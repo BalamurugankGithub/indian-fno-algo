@@ -8,7 +8,7 @@ def test_dhan_disabled_by_default(monkeypatch):
         monkeypatch.delenv(key, raising=False)
     settings = DhanSettings.from_env()
     assert settings.readiness == "DISABLED"
-    assert settings.can_connect is False
+    assert settings.credentials_ready is False
 
 
 def test_dhan_requires_subscription_before_credentials(monkeypatch):
