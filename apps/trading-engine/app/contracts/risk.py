@@ -23,6 +23,10 @@ class PositionSizingRequest(BaseModel):
     margin_required_per_lot: Decimal | None = Field(default=None, gt=0)
     estimated_round_trip_cost_per_lot: Decimal = Field(default=Decimal("0"), ge=0)
     slippage_per_unit: Decimal = Field(default=Decimal("0"), ge=0)
+    daily_realized_loss: Decimal = Field(default=Decimal("0"), ge=0)
+    max_daily_loss_percent: Decimal = Field(default=Decimal("3"), gt=0, le=Decimal("10"))
+    current_open_risk: Decimal = Field(default=Decimal("0"), ge=0)
+    max_total_open_risk_percent: Decimal = Field(default=Decimal("3"), gt=0, le=Decimal("10"))
     max_lots: int = Field(default=100, ge=1, le=10000)
 
     @model_validator(mode="after")
