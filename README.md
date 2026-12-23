@@ -97,3 +97,8 @@ The research engine supports lot-sized historical backtests for registered long-
 ## Provider-independent market-data replay
 
 A common `MarketDataProvider` interface and PostgreSQL historical replay adapter are available. `POST /api/v1/market-data/replay/paper` replays stored canonical candles through an existing paper account; it is historical replay only and cannot place live orders. A live broker adapter will be added only after official API access and market-data permissions are verified. See [the provider pipeline guide](docs/architecture/market-data-provider-pipeline.md).
+
+
+## Dhan market-data adapter readiness
+
+Dhan is the first candidate live-data adapter, but it is disabled by default because no Data API subscription or credentials are active. The current release adds a readiness endpoint and provider-ID mapping schema; it does not open a live WebSocket. The account holder must activate the Dhan Data API and configure secrets locally before live-feed implementation can be enabled. See [Dhan adapter readiness](docs/architecture/dhan-market-data-adapter.md).
