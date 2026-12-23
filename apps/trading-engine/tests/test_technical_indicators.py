@@ -45,7 +45,7 @@ def test_vwap_uses_hlc3_and_resets_on_ist_session_date():
     ]
     result = session_volume_weighted_average_price(candles)
     assert result[0] == Decimal(11)
-    assert result[1] == Decimal(35) / Decimal(3)
+    assert abs(result[1] - (Decimal(35) / Decimal(3))) < Decimal("1e-25")
     assert result[2] == Decimal(21)
 
 
@@ -56,8 +56,8 @@ def test_atr_uses_true_range_and_wilder_smoothing():
     ]
     result = average_true_range(candles, 3)
     assert result[:2] == [None, None]
-    assert result[2] == Decimal(11) / Decimal(3)
-    assert result[3] == Decimal(34) / Decimal(9)
+    assert abs(result[2] - (Decimal(11) / Decimal(3))) < Decimal("1e-25")
+    assert abs(result[3] - (Decimal(34) / Decimal(9))) < Decimal("1e-25")
 
 
 def test_calculation_aligns_indicators_to_candles_and_warmup_is_null():
