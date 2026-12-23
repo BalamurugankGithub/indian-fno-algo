@@ -38,6 +38,20 @@ class MarketDataControllerTest {
     }
 
     @Test
+    void strategySignalEndpointForwardsJsonRequest() throws Exception {
+        when(tradingEngine.generateStrategySignals(anyString()))
+                .thenReturn(ResponseEntity.ok()
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .body("{\"strategy\":{\"name\":\"EMA_CROSSOVER\"},\"count\":1}"));
+
+        mvc.perform(post("/api/v1/strategies/ema-crossover/signals")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"instrument_id\":\"NSE:NIFTY:INDEX\"}"))
+                .andExpect(status().isOk())
+                .andExpect(content().json("{\"strategy\":{\"name\":\"EMA_CROSSOVER\"},\"count\":1}"));
+    }
+
+    @Test
     void indicatorEndpointForwardsJsonRequest() throws Exception {
         when(tradingEngine.calculateIndicators(anyString()))
                 .thenReturn(ResponseEntity.ok()
