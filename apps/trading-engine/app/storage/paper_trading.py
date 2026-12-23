@@ -185,10 +185,10 @@ class PaperTradingRepository:
             connection.execute(
                 """
                 INSERT INTO paper_market_watermarks (account_id, contract_id, interval, last_candle_time)
-                VALUES (%s, %s, %s, '-infinity'::timestamptz)
+                VALUES (%s, %s, %s, %s)
                 ON CONFLICT (account_id, contract_id, interval) DO NOTHING
                 """,
-                (account_id, candle.instrument_id, candle.interval.value),
+                (account_id, candle.instrument_id, candle.interval.value, datetime.min.replace(tzinfo=timezone.utc)),
             )
             watermark = connection.execute(
                 """
