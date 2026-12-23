@@ -17,7 +17,10 @@ The contract-master upload uses these exact columns:
 - Options require expiry, positive strike and CE/PE; futures require expiry.
 - All derivatives require positive lot size and tick size.
 - Underlying must be enabled and its exchange must match universe configuration.
-- Only active rows may be imported. Deactivation/expiry lifecycle is managed separately.
+- `is_active=true` registers/activates a contract; `false` deactivates that exact
+  canonical ID so it is excluded from lookup and future candle imports.
+- Contracts omitted from an uploaded file are not automatically deactivated;
+  send explicit inactive rows for contracts that should be retired.
 - The contract master must be refreshed from an authorized source; retain source,
   retrieval timestamp and source-file checksum in the operational ingestion record.
 
