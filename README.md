@@ -70,3 +70,13 @@ has been registered. Contract symbols, expiries, strike grids, lot sizes and
 tick sizes must come from an authorized source; test fixtures are synthetic.
 The current EMA backtester remains index-only until contract-aware lot sizing,
 costs and risk controls are implemented.
+
+
+## F&O risk-based position sizing
+
+The trading engine exposes `POST /api/v1/risk/position-size` to calculate
+whole-lot quantities under per-trade risk, daily loss, aggregate open-risk and
+capital-usage limits. Long options reserve premium; futures and short options
+require an externally sourced per-lot margin value. The calculation does not
+place orders and is not yet connected to broker account positions. See
+[the F&O risk management guide](docs/architecture/fno-risk-management.md).
