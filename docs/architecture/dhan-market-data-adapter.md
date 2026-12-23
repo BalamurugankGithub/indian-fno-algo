@@ -35,8 +35,14 @@ Canonical instrument IDs are not Dhan security IDs. The new `provider_instrument
 
 The adapter helper prepares the Dhan v2 WebSocket URL and subscription message only when configuration is ready. It validates supported exchange segments and numeric security IDs. Dhan v2 subscription request codes used by the helper are ticker (15), quote (17), and full (21). Subscription batches must respect the provider's current documented message limits.
 
-The live WebSocket reader, binary packet decoder, reconnect supervisor, and tick-to-candle aggregator are intentionally not activated yet. They will be implemented and integration-tested after Data API subscription and a verified instrument master are available. The feed is event/snapshot based; do not assume that every exchange trade produces a separate tick.
+The pure binary packet decoder for Dhan v2 ticker, quote and full packets is implemented and covered by synthetic unit fixtures. It resolves provider identifiers through an explicit mapping and emits canonical `MarketTick` objects. It has not yet been validated against a live feed. The live WebSocket reader, reconnect supervisor, and tick-to-candle aggregator remain intentionally unimplemented until Data API subscription and a verified instrument master are available. The feed is event/snapshot based; do not assume that every exchange trade produces a separate tick.
 
 ## Safety
 
 This adapter is market-data-only. It has no order-placement code. The separate paper-trading engine remains the only execution simulator. Live order execution remains disabled.
+
+
+## Protocol references
+
+- [DhanHQ live market feed guide](https://docs.dhanhq.co/api/v2/guides/live-market-feed)
+- [DhanHQ official Python SDK market-feed implementation](https://github.com/dhan-oss/DhanHQ-py/blob/main/src/dhanhq/marketfeed.py)
