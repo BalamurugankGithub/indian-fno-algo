@@ -9,10 +9,12 @@ from starlette.concurrency import run_in_threadpool
 from app.contracts.market_data import CandleInterval
 from app.contracts.backtesting import BacktestRequest
 from app.contracts.derivative_backtesting import DerivativeBacktestRequest
+from app.contracts.strategy_signals import StrategySignalRequest
 from app.contracts.risk import PositionSizingRequest
 from app.risk.position_sizing import calculate_position_size
 from app.backtesting.engine import run_ema_crossover_backtest
 from app.backtesting.derivatives import run_long_option_backtest
+from app.strategies.ema_crossover import generate_ema_crossover_signals
 from app.contracts.indicators import IndicatorCalculationRequest
 from app.indicators.technical import calculate_technical_indicators
 from app.ingestion.csv_candles import parse_candle_csv
@@ -298,6 +300,15 @@ def run_derivative_backtest(request: DerivativeBacktestRequest) -> dict:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except psycopg.Error as exc:
         raise HTTPException(status_code=503, detail="Derivative backtest market-data query failed") from exc
+
+
+@app.post("/api/v1/strategies/ema-crossover/signals")
+def generate_strategy_signals(request: StrategySignalRequest) -> dict:
+    """Generate close-confirmed strategy signals without submitting orders."""
+    try:
+        return generate_ema_crossover_signals(request)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
 @app.post("/api/v1/indicators/calculate")
