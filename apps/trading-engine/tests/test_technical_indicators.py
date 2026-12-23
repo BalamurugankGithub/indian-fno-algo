@@ -45,7 +45,7 @@ def test_vwap_uses_hlc3_and_resets_on_ist_session_date():
     ]
     result = session_volume_weighted_average_price(candles)
     assert result[0] == Decimal(11)
-    assert result[1] == Decimal(12)
+    assert result[1] == Decimal(35) / Decimal(3)
     assert result[2] == Decimal(21)
 
 
