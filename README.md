@@ -80,3 +80,7 @@ capital-usage limits. Long options reserve premium; futures and short options
 require an externally sourced per-lot margin value. The calculation does not
 place orders and is not yet connected to broker account positions. See
 [the F&O risk management guide](docs/architecture/fno-risk-management.md).
+\n## Derivative contract backtesting
+
+The research engine supports lot-sized historical backtests for registered long-option contracts (CE and PE) using actual imported contract candles. It reads expiry, strike, option type and lot size from the PostgreSQL contract registry and exposes `POST /api/v1/backtests/derivatives/run`. Futures, short options, expiry settlement and live execution are not supported. See [derivative backtesting](docs/architecture/derivative-backtesting.md).
+
