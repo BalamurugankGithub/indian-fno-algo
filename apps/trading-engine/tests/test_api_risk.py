@@ -16,7 +16,7 @@ def test_position_sizing_endpoint_returns_lot_sized_result():
             "tick_size": "0.05", "is_active": True
         },
         "direction": "BUY", "entry_price": "100", "stop_loss_price": "80",
-        "target_price": "140", "available_capital": "100000",
+        "target_price": "140", "available_capital": "1000000",
         "risk_percent": "1", "max_capital_usage_percent": "50"
     })
     assert response.status_code == 200
