@@ -1,0 +1,22 @@
+# Secrets and local configuration
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+# Java
+**/target/
+# Python
+**/__pycache__/
+**/.pytest_cache/
+**/.venv/
+*.py[cod]
+# Node
+**/node_modules/
+**/dist/
+**/coverage/
+# IDE / OS
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
