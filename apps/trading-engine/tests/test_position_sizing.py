@@ -84,3 +84,28 @@ def test_invalid_stop_direction_is_rejected():
             entry_price="100", stop_loss_price="110", target_price="130",
             available_capital="100000",
         )
+
+
+def test_daily_loss_limit_blocks_new_risk():
+    request = PositionSizingRequest(
+        contract=option_contract(), direction="BUY",
+        entry_price="100", stop_loss_price="80", target_price="140",
+        available_capital="1000000", risk_percent="1",
+        daily_realized_loss="30000", max_daily_loss_percent="3",
+    )
+    result = calculate_position_size(request)
+    assert result["allowed"] is False
+    assert result["lots"] == 0
+    assert result["reason"] == "DAILY_LOSS_LIMIT_REACHED"
+
+
+def test_aggregate_open_risk_reduces_new_position_size():
+    request = PositionSizingRequest(
+        contract=option_contract(), direction="BUY",
+        entry_price="100", stop_loss_price="80", target_price="140",
+        available_capital="1000000", risk_percent="1",
+        current_open_risk="29000", max_total_open_risk_percent="3",
+    )
+    result = calculate_position_size(request)
+    assert result["allowed"] is False
+    assert result["reason"] == "TOTAL_OPEN_RISK_LIMIT_REACHED"
