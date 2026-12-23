@@ -31,6 +31,27 @@ public class MarketDataController {
         return forward(tradingEngine.importCsv(csv));
     }
 
+    @PostMapping(value = "/contracts/import/validate", consumes = {
+            "text/csv", "text/plain", "application/csv"})
+    public ResponseEntity<String> validateContractMaster(@RequestBody String csv) {
+        return forward(tradingEngine.validateContractMaster(csv));
+    }
+
+    @PostMapping(value = "/contracts/import", consumes = {
+            "text/csv", "text/plain", "application/csv"})
+    public ResponseEntity<String> importContractMaster(@RequestBody String csv) {
+        return forward(tradingEngine.importContractMaster(csv));
+    }
+
+    @GetMapping("/contracts")
+    public ResponseEntity<String> contracts(
+            @RequestParam(required = false) String underlying,
+            @RequestParam(required = false) String expiry,
+            @RequestParam(name = "instrument_type", required = false) String instrumentType,
+            @RequestParam(name = "option_type", required = false) String optionType) {
+        return forward(tradingEngine.getContracts(underlying, expiry, instrumentType, optionType));
+    }
+
     @GetMapping("/market-data/candles")
     public ResponseEntity<String> candles(
             @RequestParam("instrument_id") String instrumentId,
