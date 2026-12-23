@@ -44,4 +44,6 @@ def test_registered_option_contract_accepts_candle_import(repository):
     result = repository.save_candles([candle], get_enabled_underlyings())
     assert result == {"inserted_rows": 1, "skipped_existing_rows": 0}
     assert CONTRACT_ID in repository.get_active_instrument_ids(get_enabled_underlyings())
-    assert repository.list_contracts(underlying="NIFTY", option_type="CE")[0]["instrument_id"] == CONTRACT_ID
+    assert repository.list_contracts(
+        underlying="NIFTY", option_type="CE", strike_price=Decimal("25000")
+    )[0]["instrument_id"] == CONTRACT_ID
