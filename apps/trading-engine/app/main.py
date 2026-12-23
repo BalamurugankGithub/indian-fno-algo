@@ -10,6 +10,7 @@ from app.backtesting.engine import run_ema_crossover_backtest
 from app.contracts.indicators import IndicatorCalculationRequest
 from app.indicators.technical import calculate_technical_indicators
 from app.ingestion.csv_candles import parse_candle_csv
+from app.ingestion.contract_master import parse_contract_master_csv
 from app.storage.postgres_candles import PostgresCandleRepository
 from app.universe import get_enabled_underlyings, load_universe
 
@@ -34,11 +35,17 @@ def list_underlyings() -> dict:
     }
 
 
+def _enabled_index_ids() -> set[str]:
+    return {f"{item.exchange}:{item.symbol}:INDEX" for item in get_enabled_underlyings()}
+
+
 def _allowed_instrument_ids() -> set[str]:
-    return {
-        f"{item.exchange}:{item.symbol}:INDEX"
-        for item in get_enabled_underlyings()
-    }
+    index_ids = _enabled_index_ids()
+    try:
+        return PostgresCandleRepository().get_active_instrument_ids(get_enabled_underlyings())
+    except RuntimeError:
+        # Keep validation-only index CSV workflows usable without a database.
+        return index_ids
 
 
 @app.post("/api/v1/market-data/import/validate")
@@ -69,10 +76,7 @@ async def import_market_data_csv(request: Request) -> dict:
         raise HTTPException(status_code=400, detail="CSV must be UTF-8 encoded") from exc
 
     enabled_underlyings = get_enabled_underlyings()
-    report = parse_candle_csv(
-        csv_content,
-        {f"{item.exchange}:{item.symbol}:INDEX" for item in enabled_underlyings},
-    )
+    report = parse_candle_csv(csv_content, _allowed_instrument_ids())
     if report.errors:
         raise HTTPException(
             status_code=422,
@@ -103,6 +107,68 @@ async def import_market_data_csv(request: Request) -> dict:
         "skipped_existing_rows": result["skipped_existing_rows"],
         "warnings": [warning.model_dump(mode="json") for warning in report.warnings],
     }
+
+
+@app.post("/api/v1/contracts/import/validate")
+async def validate_contract_master(request: Request) -> dict:
+    content_type = request.headers.get("content-type", "").split(";", 1)[0].strip().lower()
+    if content_type not in {"text/csv", "text/plain", "application/csv"}:
+        raise HTTPException(status_code=415, detail="Send the CSV body with Content-Type: text/csv")
+    try:
+        content = (await request.body()).decode("utf-8-sig")
+    except UnicodeDecodeError as exc:
+        raise HTTPException(status_code=400, detail="CSV must be UTF-8 encoded") from exc
+    return parse_contract_master_csv(content).model_dump(mode="json")
+
+
+@app.post("/api/v1/contracts/import")
+async def import_contract_master(request: Request) -> dict:
+    content_type = request.headers.get("content-type", "").split(";", 1)[0].strip().lower()
+    if content_type not in {"text/csv", "text/plain", "application/csv"}:
+        raise HTTPException(status_code=415, detail="Send the CSV body with Content-Type: text/csv")
+    try:
+        content = (await request.body()).decode("utf-8-sig")
+    except UnicodeDecodeError as exc:
+        raise HTTPException(status_code=400, detail="CSV must be UTF-8 encoded") from exc
+    report = parse_contract_master_csv(content)
+    if report.errors:
+        raise HTTPException(status_code=422, detail={
+            "message": "Contract master rejected; fix all validation errors and retry",
+            "validation": report.model_dump(mode="json"),
+        })
+    if not report.contracts:
+        raise HTTPException(status_code=422, detail="Contract master contains no contract rows")
+    try:
+        count = await run_in_threadpool(PostgresCandleRepository().save_contracts, report.contracts)
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except psycopg.Error as exc:
+        raise HTTPException(status_code=503, detail="Contract master database operation failed; transaction rolled back") from exc
+    return {"status": "IMPORTED", "accepted_rows": report.accepted_rows, "upserted_contracts": count}
+
+
+@app.get("/api/v1/contracts")
+def list_derivative_contracts(
+    underlying: str | None = None,
+    expiry: str | None = None,
+    instrument_type: str | None = Query(default=None, pattern="^(FUTURE|OPTION)$"),
+    option_type: str | None = Query(default=None, pattern="^(CE|PE)$"),
+) -> dict:
+    enabled = {item.symbol for item in get_enabled_underlyings()}
+    if underlying and underlying not in enabled:
+        raise HTTPException(status_code=404, detail="Unknown or disabled underlying")
+    if option_type and instrument_type == "FUTURE":
+        raise HTTPException(status_code=422, detail="option_type cannot be used with FUTURE")
+    try:
+        contracts = PostgresCandleRepository().list_contracts(
+            underlying=underlying, expiry=expiry,
+            instrument_type=instrument_type, option_type=option_type,
+        )
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except psycopg.Error as exc:
+        raise HTTPException(status_code=503, detail="Contract lookup database query failed") from exc
+    return {"count": len(contracts), "contracts": contracts}
 
 
 @app.get("/api/v1/market-data/candles")
