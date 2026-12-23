@@ -68,6 +68,11 @@ public class MarketDataController {
         return forward(tradingEngine.calculateIndicators(requestJson));
     }
 
+    @PostMapping(value = "/risk/position-size", consumes = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<String> calculatePositionSize(@RequestBody String requestJson) {
+        return forward(tradingEngine.calculatePositionSize(requestJson));
+    }
+
     @PostMapping(value = "/backtests/run", consumes = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<String> runBacktest(@RequestBody String requestJson) {
         return forward(tradingEngine.runBacktest(requestJson));
