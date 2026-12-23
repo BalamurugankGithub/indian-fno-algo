@@ -5,6 +5,7 @@ import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -86,6 +87,43 @@ public class MarketDataController {
     @PostMapping(value = "/backtests/derivatives/run", consumes = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<String> runDerivativeBacktest(@RequestBody String requestJson) {
         return forward(tradingEngine.runDerivativeBacktest(requestJson));
+    }
+
+    @PostMapping(value = "/paper/accounts", consumes = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<String> createPaperAccount(@RequestBody String requestJson) {
+        return forward(tradingEngine.createPaperAccount(requestJson));
+    }
+
+    @PostMapping(value = "/paper/orders/entry", consumes = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<String> submitPaperEntry(@RequestBody String requestJson) {
+        return forward(tradingEngine.submitPaperEntry(requestJson));
+    }
+
+    @PostMapping(value = "/paper/orders/exit", consumes = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<String> submitPaperExit(@RequestBody String requestJson) {
+        return forward(tradingEngine.submitPaperExit(requestJson));
+    }
+
+    @PostMapping(value = "/paper/market-data/process", consumes = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<String> processPaperCandle(@RequestBody String requestJson) {
+        return forward(tradingEngine.processPaperCandle(requestJson));
+    }
+
+    @GetMapping("/paper/accounts/{accountId}")
+    public ResponseEntity<String> paperAccount(@PathVariable String accountId) {
+        return forward(tradingEngine.getPaperAccount(accountId));
+    }
+
+    @GetMapping("/paper/accounts/{accountId}/orders")
+    public ResponseEntity<String> paperOrders(@PathVariable String accountId) {
+        return forward(tradingEngine.getPaperOrders(accountId));
+    }
+
+    @GetMapping("/paper/accounts/{accountId}/positions")
+    public ResponseEntity<String> paperPositions(
+            @PathVariable String accountId,
+            @RequestParam(defaultValue = "true") boolean openOnly) {
+        return forward(tradingEngine.getPaperPositions(accountId, openOnly));
     }
 
     @GetMapping("/universe/underlyings")
