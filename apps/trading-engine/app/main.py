@@ -5,6 +5,8 @@ from fastapi import FastAPI, HTTPException, Query, Request
 from starlette.concurrency import run_in_threadpool
 
 from app.contracts.market_data import CandleInterval
+from app.contracts.indicators import IndicatorCalculationRequest
+from app.indicators.technical import calculate_technical_indicators
 from app.ingestion.csv_candles import parse_candle_csv
 from app.storage.postgres_candles import PostgresCandleRepository
 from app.universe import get_enabled_underlyings, load_universe
@@ -135,4 +137,25 @@ def get_market_data_candles(
         "interval": interval.value,
         "count": len(candles),
         "candles": [candle.model_dump(mode="json") for candle in candles],
+    }
+
+
+@app.post("/api/v1/indicators/calculate")
+def calculate_indicators(request: IndicatorCalculationRequest) -> dict:
+    """Calculate EMA, RSI, session VWAP and ATR for supplied canonical candles."""
+    try:
+        rows = calculate_technical_indicators(
+            candles=request.candles,
+            ema_periods=request.ema_periods,
+            rsi_period=request.rsi_period,
+            atr_period=request.atr_period,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    return {
+        "instrument_id": request.instrument_id,
+        "interval": request.interval.value,
+        "count": len(rows),
+        "candles": rows,
     }
