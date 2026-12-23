@@ -378,7 +378,8 @@ class PaperTradingRepository:
                     raw_exit = candle.open if candle.open < position["stop_loss_price"] else position["stop_loss_price"]
                     reason = "STOP_LOSS"
                 else:
-                    raw_exit = candle.open if candle.open > position["target_price"] else position["target_price"]
+                    # Do not award favourable gap improvement in a bar-only simulator.
+                    raw_exit = position["target_price"]
                     reason = "TAKE_PROFIT"
                 synthetic_order_id = str(uuid4())
                 connection.execute(
