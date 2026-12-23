@@ -56,8 +56,8 @@ def test_atr_uses_true_range_and_wilder_smoothing():
     ]
     result = average_true_range(candles, 3)
     assert result[:2] == [None, None]
-    assert result[2] == Decimal(3)
-    assert result[3] == Decimal(Decimal(11) / Decimal(3))
+    assert result[2] == Decimal(11) / Decimal(3)
+    assert result[3] == Decimal(34) / Decimal(9)
 
 
 def test_calculation_aligns_indicators_to_candles_and_warmup_is_null():
