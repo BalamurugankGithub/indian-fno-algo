@@ -71,6 +71,13 @@ public class TradingEngineClient {
                         .build()));
     }
 
+    public ResponseEntity<String> generateStrategySignals(String requestJson) {
+        return execute(client.post()
+                .uri("/api/v1/strategies/ema-crossover/signals")
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(requestJson));
+    }
+
     public ResponseEntity<String> calculateIndicators(String requestJson) {
         return execute(client.post()
                 .uri("/api/v1/indicators/calculate")
