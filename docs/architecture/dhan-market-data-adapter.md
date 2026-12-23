@@ -1,0 +1,42 @@
+# DhanHQ market-data adapter readiness
+
+## Decision
+
+Dhan is the first candidate live market-data provider because it is already among the user's broker accounts. The rest of the platform remains broker-independent: canonical instrument IDs and candles are used outside the adapter.
+
+## Subscription and eligibility
+
+Dhan's official support page currently lists its Data API at ₹499 plus GST per month. It includes live WebSocket market prices and historical intraday data (up to five years). Trading APIs are listed separately as free. Subscription must be activated by the account holder in Dhan Web under Profile / DhanHQ Trading APIs. See [Dhan API plans](https://blog.dhan.co/support/platforms/dhanhq-api/what-are-the-available-api-subscription-plans-and-how-can-i-subscribe-to-them/) and [Dhan live-data access](https://dhan.co/support/platforms/dhanhq-api/how-can-i-access-live-market-data-through-dhan/).
+
+The project currently has no active Data API subscription or credentials. Therefore:
+
+- `DHAN_MARKET_DATA_ENABLED=false` by default.
+- `DHAN_DATA_API_SUBSCRIBED=false` by default.
+- No WebSocket connection is opened.
+- No credentials are needed for development or CI.
+- Provider status never returns credentials or token fragments.
+
+## Configuration after subscription
+
+Set these environment variables only after subscribing and generating an access token:
+
+- `DHAN_MARKET_DATA_ENABLED=true`
+- `DHAN_DATA_API_SUBSCRIBED=true`
+- `DHAN_CLIENT_ID`
+- `DHAN_ACCESS_TOKEN`
+
+Do not put credentials in Git, Docker images, logs, screenshots, or issue descriptions. Use local environment variables or a secret manager. Access tokens must be rotated according to Dhan's current token policy.
+
+## Provider instrument mapping
+
+Canonical instrument IDs are not Dhan security IDs. The new `provider_instrument_mappings` table stores the mapping separately, including Dhan exchange segment and numeric security ID. Values must be imported from an authoritative, current Dhan instrument master and verified against the canonical contract master. No NIFTY or BANKNIFTY security ID is hard-coded or guessed.
+
+## Feed protocol preparation
+
+The adapter helper prepares the Dhan v2 WebSocket URL and subscription message only when configuration is ready. It validates supported exchange segments and numeric security IDs. Dhan v2 subscription request codes used by the helper are ticker (15), quote (17), and full (21). Subscription batches must respect the provider's current documented message limits.
+
+The live WebSocket reader, binary packet decoder, reconnect supervisor, and tick-to-candle aggregator are intentionally not activated yet. They will be implemented and integration-tested after Data API subscription and a verified instrument master are available. The feed is event/snapshot based; do not assume that every exchange trade produces a separate tick.
+
+## Safety
+
+This adapter is market-data-only. It has no order-placement code. The separate paper-trading engine remains the only execution simulator. Live order execution remains disabled.
