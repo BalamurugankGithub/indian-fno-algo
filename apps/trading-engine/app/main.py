@@ -11,6 +11,12 @@ from app.contracts.backtesting import BacktestRequest
 from app.contracts.derivative_backtesting import DerivativeBacktestRequest
 from app.contracts.strategy_signals import StrategySignalRequest
 from app.contracts.risk import PositionSizingRequest
+from app.contracts.paper_trading import (
+    PaperAccountCreate,
+    PaperEntryOrderRequest,
+    PaperExitOrderRequest,
+    PaperCandleProcessRequest,
+)
 from app.risk.position_sizing import calculate_position_size
 from app.backtesting.engine import run_ema_crossover_backtest
 from app.backtesting.derivatives import run_long_option_backtest
@@ -20,6 +26,7 @@ from app.indicators.technical import calculate_technical_indicators
 from app.ingestion.csv_candles import parse_candle_csv
 from app.ingestion.contract_master import parse_contract_master_csv
 from app.storage.postgres_candles import PostgresCandleRepository
+from app.storage.paper_trading import PaperTradingRepository
 from app.universe import get_enabled_underlyings, load_universe
 
 app = FastAPI(
@@ -230,6 +237,94 @@ def calculate_fno_position_size(request: PositionSizingRequest) -> dict:
         return calculate_position_size(request)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@app.post("/api/v1/paper/accounts")
+def create_paper_account(request: PaperAccountCreate) -> dict:
+    """Create an isolated paper account; no broker credentials or live funds are used."""
+    try:
+        return PaperTradingRepository().create_account(request)
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except psycopg.Error as exc:
+        raise HTTPException(status_code=503, detail="Paper account database operation failed") from exc
+
+
+@app.post("/api/v1/paper/orders/entry")
+def submit_paper_entry(request: PaperEntryOrderRequest) -> dict:
+    """Queue a simulated long-option entry for the next processed candle."""
+    try:
+        return PaperTradingRepository().submit_entry(request, get_enabled_underlyings())
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except psycopg.Error as exc:
+        raise HTTPException(status_code=503, detail="Paper order database operation failed") from exc
+
+
+@app.post("/api/v1/paper/orders/exit")
+def submit_paper_exit(request: PaperExitOrderRequest) -> dict:
+    """Queue a simulated position exit for the next processed candle."""
+    try:
+        return PaperTradingRepository().submit_exit(request)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except psycopg.Error as exc:
+        raise HTTPException(status_code=503, detail="Paper exit database operation failed") from exc
+
+
+@app.post("/api/v1/paper/market-data/process")
+def process_paper_candle(request: PaperCandleProcessRequest) -> dict:
+    """Advance one paper account using one canonical market-data candle."""
+    try:
+        return PaperTradingRepository().process_candle(
+            request.account_id, request.candle, get_enabled_underlyings()
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except psycopg.Error as exc:
+        raise HTTPException(status_code=503, detail="Paper candle processing failed; transaction rolled back") from exc
+
+
+@app.get("/api/v1/paper/accounts/{account_id}")
+def get_paper_account(account_id: str) -> dict:
+    try:
+        return PaperTradingRepository().account_summary(account_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except psycopg.Error as exc:
+        raise HTTPException(status_code=503, detail="Paper account query failed") from exc
+
+
+@app.get("/api/v1/paper/accounts/{account_id}/orders")
+def get_paper_orders(account_id: str) -> dict:
+    try:
+        rows = PaperTradingRepository().list_orders(account_id)
+        return {"count": len(rows), "orders": rows}
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except psycopg.Error as exc:
+        raise HTTPException(status_code=503, detail="Paper order query failed") from exc
+
+
+@app.get("/api/v1/paper/accounts/{account_id}/positions")
+def get_paper_positions(account_id: str, open_only: bool = True) -> dict:
+    try:
+        rows = PaperTradingRepository().list_positions(account_id, open_only)
+        return {"count": len(rows), "positions": rows}
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except psycopg.Error as exc:
+        raise HTTPException(status_code=503, detail="Paper position query failed") from exc
 
 
 @app.post("/api/v1/backtests/run")
