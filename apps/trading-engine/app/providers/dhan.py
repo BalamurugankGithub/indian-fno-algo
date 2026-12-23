@@ -43,11 +43,11 @@ class DhanSettings:
         return "READY_FOR_CONNECTION"
 
     @property
-    def can_connect(self) -> bool:
+    def credentials_ready(self) -> bool:
         return self.readiness == "READY_FOR_CONNECTION"
 
     def websocket_url(self) -> str:
-        if not self.can_connect:
+        if not self.credentials_ready:
             raise RuntimeError(f"Dhan market data is not ready: {self.readiness}")
         query = urlencode({
             "version": "2",
