@@ -106,6 +106,41 @@ public class TradingEngineClient {
                 .body(requestJson));
     }
 
+    public ResponseEntity<String> createPaperAccount(String requestJson) {
+        return execute(client.post().uri("/api/v1/paper/accounts")
+                .contentType(MediaType.APPLICATION_JSON).body(requestJson));
+    }
+
+    public ResponseEntity<String> submitPaperEntry(String requestJson) {
+        return execute(client.post().uri("/api/v1/paper/orders/entry")
+                .contentType(MediaType.APPLICATION_JSON).body(requestJson));
+    }
+
+    public ResponseEntity<String> submitPaperExit(String requestJson) {
+        return execute(client.post().uri("/api/v1/paper/orders/exit")
+                .contentType(MediaType.APPLICATION_JSON).body(requestJson));
+    }
+
+    public ResponseEntity<String> processPaperCandle(String requestJson) {
+        return execute(client.post().uri("/api/v1/paper/market-data/process")
+                .contentType(MediaType.APPLICATION_JSON).body(requestJson));
+    }
+
+    public ResponseEntity<String> getPaperAccount(String accountId) {
+        return execute(client.get().uri("/api/v1/paper/accounts/{accountId}", accountId));
+    }
+
+    public ResponseEntity<String> getPaperOrders(String accountId) {
+        return execute(client.get().uri("/api/v1/paper/accounts/{accountId}/orders", accountId));
+    }
+
+    public ResponseEntity<String> getPaperPositions(String accountId, boolean openOnly) {
+        return execute(client.get().uri(builder -> builder
+                .path("/api/v1/paper/accounts/{accountId}/positions")
+                .queryParam("open_only", openOnly)
+                .build(accountId)));
+    }
+
     public ResponseEntity<String> getUnderlyings() {
         return execute(client.get().uri("/api/v1/universe/underlyings"));
     }
