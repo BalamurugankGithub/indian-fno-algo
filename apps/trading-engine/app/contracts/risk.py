@@ -27,6 +27,8 @@ class PositionSizingRequest(BaseModel):
 
     @model_validator(mode="after")
     def validate_trade(self):
+        if not self.contract.is_active:
+            raise ValueError("Cannot size an inactive derivative contract")
         if self.contract.segment.value != "DERIVATIVES":
             raise ValueError("Position sizing requires a registered derivative contract")
         if self.contract.lot_size is None:
