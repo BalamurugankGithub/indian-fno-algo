@@ -92,8 +92,6 @@ def parse_contract_master_csv(content: str) -> ContractMasterReport:
                 raise ValueError("Derivative contracts require lot_size")
             if contract.instrument_id in seen:
                 raise ValueError(f"Duplicate instrument_id in file: {contract.instrument_id}")
-            if not contract.is_active:
-                raise ValueError("Inactive contracts must not be imported; expired contracts should be deactivated separately")
         except (ValueError, TypeError, KeyError, InvalidOperation, ValidationError) as exc:
             report.rejected_rows += 1
             if isinstance(exc, ValidationError):
