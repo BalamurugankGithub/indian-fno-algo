@@ -121,6 +121,11 @@ public class TradingEngineClient {
                 .contentType(MediaType.APPLICATION_JSON).body(requestJson));
     }
 
+    public ResponseEntity<String> replayPaperMarketData(String requestJson) {
+        return execute(client.post().uri("/api/v1/market-data/replay/paper")
+                .contentType(MediaType.APPLICATION_JSON).body(requestJson));
+    }
+
     public ResponseEntity<String> processPaperCandle(String requestJson) {
         return execute(client.post().uri("/api/v1/paper/market-data/process")
                 .contentType(MediaType.APPLICATION_JSON).body(requestJson));
