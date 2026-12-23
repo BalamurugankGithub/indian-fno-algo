@@ -182,6 +182,32 @@ class PaperTradingRepository:
             if contract.instrument_type != InstrumentType.OPTION:
                 raise ValueError("Paper trading currently supports long option contracts only")
 
+            connection.execute(
+                """
+                INSERT INTO paper_market_watermarks (account_id, contract_id, interval, last_candle_time)
+                VALUES (%s, %s, %s, %s)
+                ON CONFLICT (account_id, contract_id, interval) DO NOTHING
+                """,
+                (account_id, candle.instrument_id, candle.interval.value, candle.timestamp),
+            )
+            watermark = connection.execute(
+                """
+                SELECT last_candle_time FROM paper_market_watermarks
+                WHERE account_id = %s AND contract_id = %s AND interval = %s
+                FOR UPDATE
+                """,
+                (account_id, candle.instrument_id, candle.interval.value),
+            ).fetchone()
+            if candle.timestamp <= watermark["last_candle_time"]:
+                raise ValueError("Duplicate or out-of-order paper candle; timestamps must increase strictly")
+            connection.execute(
+                """
+                UPDATE paper_market_watermarks SET last_candle_time = %s
+                WHERE account_id = %s AND contract_id = %s AND interval = %s
+                """,
+                (candle.timestamp, account_id, candle.instrument_id, candle.interval.value),
+            )
+
             orders = connection.execute(
                 """
                 SELECT * FROM paper_orders
@@ -222,7 +248,19 @@ class PaperTradingRepository:
                         (account_id,),
                     ).fetchone()
                     entry_price = _fill_price(candle.open, "BUY", account["slippage_bps"])
-                    estimated_cost_per_lot = account["brokerage_per_order"] * Decimal("2")
+                    if order["stop_loss_price"] >= entry_price or order["target_price"] <= entry_price:
+                        reason = "STOP_TARGET_NOT_VALID_AT_FILL_PRICE"
+                        connection.execute(
+                            "UPDATE paper_orders SET status = 'REJECTED', rejection_reason = %s WHERE order_id = %s",
+                            (reason, order["order_id"]),
+                        )
+                        rejected.append({"order_id": str(order["order_id"]), "reason": reason})
+                        continue
+                    estimated_exit = order["stop_loss_price"]
+                    estimated_cost_per_lot = (
+                        _order_costs(entry_price, contract.lot_size, "BUY", type("Costs", (), cost_model)())
+                        + _order_costs(estimated_exit, contract.lot_size, "SELL", type("Costs", (), cost_model)())
+                    )
                     slippage_per_unit = entry_price * account["slippage_bps"] / Decimal("10000")
                     sizing = calculate_position_size(PositionSizingRequest(
                         contract=contract,
