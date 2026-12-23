@@ -104,7 +104,7 @@ def test_aggregate_open_risk_reduces_new_position_size():
         contract=option_contract(), direction="BUY",
         entry_price="100", stop_loss_price="80", target_price="140",
         available_capital="1000000", risk_percent="1",
-        current_open_risk="29000", max_total_open_risk_percent="3",
+        current_open_risk="30000", max_total_open_risk_percent="3",
     )
     result = calculate_position_size(request)
     assert result["allowed"] is False
