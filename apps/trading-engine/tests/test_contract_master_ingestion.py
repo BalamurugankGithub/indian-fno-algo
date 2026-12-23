@@ -40,3 +40,9 @@ def test_inactive_contract_row_is_accepted_for_deactivation():
     report = parse_contract_master_csv(HEADER + row)
     assert report.accepted_rows == 1
     assert report.contracts[0].is_active is False
+
+
+def test_invalid_active_flag_is_rejected():
+    row = VALID.replace(",true", ",maybe")
+    report = parse_contract_master_csv(HEADER + row)
+    assert report.rejected_rows == 1
