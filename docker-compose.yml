@@ -20,8 +20,13 @@ services:
   trading-engine:
     build: ./apps/trading-engine
     container_name: indian-fno-engine
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-algo}:${POSTGRES_PASSWORD:-change_me_locally}@postgres:5432/${POSTGRES_DB:-indian_fno}
     ports:
       - "${ENGINE_PORT:-8000}:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
 
   backend:
     build: ./apps/backend
