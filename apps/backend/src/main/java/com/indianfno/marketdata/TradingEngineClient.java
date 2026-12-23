@@ -47,13 +47,14 @@ public class TradingEngineClient {
     }
 
     public ResponseEntity<String> getContracts(
-            String underlying, String expiry, String instrumentType, String optionType) {
+            String underlying, String expiry, String instrumentType, String optionType, String strikePrice) {
         return execute(client.get()
                 .uri(builder -> builder.path("/api/v1/contracts")
                         .queryParamIfPresent("underlying", java.util.Optional.ofNullable(underlying))
                         .queryParamIfPresent("expiry", java.util.Optional.ofNullable(expiry))
                         .queryParamIfPresent("instrument_type", java.util.Optional.ofNullable(instrumentType))
                         .queryParamIfPresent("option_type", java.util.Optional.ofNullable(optionType))
+                        .queryParamIfPresent("strike_price", java.util.Optional.ofNullable(strikePrice))
                         .build()));
     }
 
