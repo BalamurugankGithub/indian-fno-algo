@@ -5,6 +5,8 @@ from fastapi import FastAPI, HTTPException, Query, Request
 from starlette.concurrency import run_in_threadpool
 
 from app.contracts.market_data import CandleInterval
+from app.contracts.backtesting import BacktestRequest
+from app.backtesting.engine import run_ema_crossover_backtest
 from app.contracts.indicators import IndicatorCalculationRequest
 from app.indicators.technical import calculate_technical_indicators
 from app.ingestion.csv_candles import parse_candle_csv
