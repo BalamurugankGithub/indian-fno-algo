@@ -67,10 +67,19 @@ class Instrument(BaseModel):
             raise ValueError("Options require expiry_date, strike_price and option_type")
         if self.instrument_type == InstrumentType.FUTURE and self.expiry_date is None:
             raise ValueError("Futures require expiry_date")
-        if self.segment == MarketSegment.DERIVATIVES and self.instrument_type not in {
-            InstrumentType.FUTURE, InstrumentType.OPTION
-        }:
-            raise ValueError("DERIVATIVES segment supports FUTURE or OPTION instruments")
+        if self.segment == MarketSegment.DERIVATIVES:
+            if self.instrument_type not in {InstrumentType.FUTURE, InstrumentType.OPTION}:
+                raise ValueError("DERIVATIVES segment supports FUTURE or OPTION instruments")
+            if not self.underlying_symbol:
+                raise ValueError("Derivative contracts require underlying_symbol")
+            if self.lot_size is None:
+                raise ValueError("Derivative contracts require lot_size")
+            if self.instrument_type == InstrumentType.FUTURE and (self.strike_price is not None or self.option_type is not None):
+                raise ValueError("Futures cannot define strike_price or option_type")
+        elif self.instrument_type in {InstrumentType.FUTURE, InstrumentType.OPTION}:
+            raise ValueError("FUTURE and OPTION instruments must use DERIVATIVES segment")
+        elif any((self.expiry_date, self.strike_price, self.option_type, self.lot_size is not None)):
+            raise ValueError("Non-derivative instruments cannot define derivative contract fields")
         return self
 
 
