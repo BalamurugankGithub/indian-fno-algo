@@ -9,7 +9,7 @@ The header must contain exactly these columns, in any order:
 
 | Column | Meaning |
 |---|---|
-| instrument_id | Canonical internal ID, e.g. `NSE:NIFTY:INDEX` |
+| instrument_id | Registered canonical ID, e.g. `NSE:NIFTY:INDEX` or an ID from the contract master |
 | interval | One of `1m`, `3m`, `5m`, `15m`, `30m`, `1h`, `1d` |
 | timestamp | Candle-open timestamp with an explicit timezone offset |
 | open, high, low, close | Decimal OHLC prices |
@@ -22,7 +22,7 @@ Timestamps are normalized to UTC. For Indian exchange data, an offset such as
 ## Validation behavior
 
 - Missing or unexpected columns reject the file.
-- Unknown/disabled instrument IDs are rejected.
+- Only enabled index IDs and active registered derivatives of enabled underlyings are accepted.
 - Invalid intervals, timestamps, numbers, volumes and OHLC relationships reject
   the affected row.
 - Duplicate instrument/interval/timestamp keys in the same file are rejected.
@@ -32,8 +32,6 @@ Timestamps are normalized to UTC. For Indian exchange data, an offset such as
   instrument trading hours must be considered before flagging gaps.
 
 ## API
-
-All endpoints are served by the Python trading engine.
 
 ### Validate only
 
@@ -46,28 +44,24 @@ row-level errors and warnings. No database writes occur.
 
 `POST /api/v1/market-data/import`
 
-Uses the same CSV body and content type. The import is all-or-nothing:
-if any row fails validation, the API returns HTTP 422 and writes nothing.
-The database transaction creates/activates the configured index instrument
-records and inserts candles. Existing primary-key records are left unchanged
-and counted as `skipped_existing_rows`, making repeat imports idempotent.
+The import is all-or-nothing: if any row fails validation, the API returns
+HTTP 422 and writes nothing. Configured index records are registered on demand;
+derivative candles require the contract to have been registered first through
+the contract-master import. Existing candle primary keys are skipped, making
+repeat imports idempotent.
 
 ### Retrieve candles
 
-`GET /api/v1/market-data/candles?instrument_id=NSE%3ANIFTY%3AINDEX&interval=5m&start=2026-12-23T03%3A40%3A00Z&end=2026-12-23T04%3A00%3A00Z`
+`GET /api/v1/market-data/candles?instrument_id=...&interval=5m&start=...&end=...`
 
 The range is start-inclusive and end-exclusive. Results are sorted oldest first.
-The endpoint defaults to a maximum of 50,000 rows per request; callers can
-request a lower `limit`.
+The endpoint defaults to a maximum of 50,000 rows per request.
 
-## Database and local development
+## Database and sample data
 
 The trading engine connects using `DATABASE_URL`. Docker Compose configures
 this automatically and waits for PostgreSQL health before starting the engine.
-The `candles` primary key is (instrument_id, interval, candle_time).
-
-## Sample data
+The candle primary key is (instrument_id, interval, candle_time).
 
 `apps/trading-engine/samples/market-data/nifty-5m-simulated.csv` contains
-synthetic values for parser and API testing only. It is not real historical
-market data and must never be used to evaluate a strategy's performance.
+synthetic values for tests only. It is not real historical market data.
