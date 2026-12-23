@@ -1,6 +1,6 @@
 # Indian F&O Algo
 
-A broker-independent algorithmic trading platform for Indian NSE derivatives, built with a modular Java + Python architecture.
+A broker-independent algorithmic trading platform for Indian exchange-traded derivatives, built with a modular Java + Python architecture.
 
 ## Initial scope
 The first milestone establishes a local development environment and foundations for historical backtesting and paper trading. Live order execution is intentionally disabled in the initial scaffold.
@@ -15,11 +15,14 @@ The first milestone establishes a local development environment and foundations 
 
 Spring Boot owns API/application workflows, orchestration, and centralized risk validation. Python owns indicators, strategy calculations, signal generation, and backtesting. Broker-specific functionality is isolated behind adapters; strategy code consumes canonical market-data contracts only.
 
-Candidate integrations are Dhan, Groww, Lemonn and INDmoney. Their API availability, F&O coverage, historical data, streaming permissions and automated-order terms are not assumed and must be verified before an adapter is implemented.
+## Initial instrument universe
+The enabled starting universe is **NIFTY and BANKNIFTY (NSE)**. **SENSEX (BSE)** is represented in configuration but disabled for future expansion. The universe is configuration-driven; adding an underlying should not require strategy rewrites. See [instrument-universe.md](docs/architecture/instrument-universe.md).
+
+Candidate broker integrations are Dhan, Groww, Lemonn and INDmoney. Their API availability, F&O coverage, historical data, streaming permissions and automated-order terms are not assumed and must be verified before an adapter is implemented.
 
 ## Safety-first roadmap
 1. Local scaffold and infrastructure
-2. Canonical market-data contracts and persistence foundation
+2. Canonical market-data contracts, configurable instrument universe and persistence foundation
 3. Java–Python contract and integration
 4. Historical market-data ingestion and quality validation
 5. Strategy and indicator modules
