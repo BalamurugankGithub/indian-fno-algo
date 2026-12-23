@@ -78,6 +78,11 @@ public class MarketDataController {
         return forward(tradingEngine.runBacktest(requestJson));
     }
 
+    @PostMapping(value = "/backtests/derivatives/run", consumes = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<String> runDerivativeBacktest(@RequestBody String requestJson) {
+        return forward(tradingEngine.runDerivativeBacktest(requestJson));
+    }
+
     @GetMapping("/universe/underlyings")
     public ResponseEntity<String> underlyings() {
         return forward(tradingEngine.getUnderlyings());
