@@ -32,6 +32,31 @@ public class TradingEngineClient {
                 .body(csv));
     }
 
+    public ResponseEntity<String> validateContractMaster(String csv) {
+        return execute(client.post()
+                .uri("/api/v1/contracts/import/validate")
+                .contentType(MediaType.parseMediaType("text/csv"))
+                .body(csv));
+    }
+
+    public ResponseEntity<String> importContractMaster(String csv) {
+        return execute(client.post()
+                .uri("/api/v1/contracts/import")
+                .contentType(MediaType.parseMediaType("text/csv"))
+                .body(csv));
+    }
+
+    public ResponseEntity<String> getContracts(
+            String underlying, String expiry, String instrumentType, String optionType) {
+        return execute(client.get()
+                .uri(builder -> builder.path("/api/v1/contracts")
+                        .queryParamIfPresent("underlying", java.util.Optional.ofNullable(underlying))
+                        .queryParamIfPresent("expiry", java.util.Optional.ofNullable(expiry))
+                        .queryParamIfPresent("instrument_type", java.util.Optional.ofNullable(instrumentType))
+                        .queryParamIfPresent("option_type", java.util.Optional.ofNullable(optionType))
+                        .build()));
+    }
+
     public ResponseEntity<String> getCandles(
             String instrumentId, String interval, OffsetDateTime start,
             OffsetDateTime end, int limit) {
