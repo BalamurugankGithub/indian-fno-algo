@@ -54,3 +54,19 @@ The Python service validates and transactionally persists accepted candles in Po
 ## Historical backtesting\n\nThe first backtesting release supports configurable EMA crossovers over PostgreSQL candle history through `POST /api/v1/backtests/run` (also exposed by Spring Boot). Signals are filled at the next candle open with configurable slippage and cost assumptions. See [the backtesting guide](docs/architecture/historical-backtesting.md). Costs default to zero and must be configured using the applicable broker and statutory schedule. This simulator is research-only; it does not place orders.\n\n## Technical indicators
 
 The Python engine provides configurable EMA, Wilder RSI, India-session VWAP and Wilder ATR calculations through `POST /api/v1/indicators/calculate`. The Spring Boot API gateway exposes the same route. See [the indicator guide](docs/architecture/technical-indicators.md). Indicator warm-up values are null; indicators are not trading signals.
+
+
+## Derivative contract master
+
+The contract-master workflow validates provider/exchange-supplied derivative
+metadata before persisting it. Use `POST /api/v1/contracts/import/validate`
+to preview a CSV and `POST /api/v1/contracts/import` to transactionally
+upsert valid contracts. Query active exact contracts with
+`GET /api/v1/contracts?underlying=NIFTY&instrument_type=OPTION&option_type=CE`.
+See [the derivative contract guide](docs/architecture/derivative-contract-master.md).
+
+Derivative candle imports are accepted only after a matching active contract
+has been registered. Contract symbols, expiries, strike grids, lot sizes and
+tick sizes must come from an authorized source; test fixtures are synthetic.
+The current EMA backtester remains index-only until contract-aware lot sizing,
+costs and risk controls are implemented.
