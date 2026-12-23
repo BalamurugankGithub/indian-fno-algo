@@ -51,6 +51,21 @@ class MarketDataControllerTest {
                 .andExpect(content().json("{\"count\":1,\"candles\":[]}"));
     }
 
+
+    @Test
+    void backtestEndpointForwardsJsonRequest() throws Exception {
+        when(tradingEngine.runBacktest(anyString()))
+                .thenReturn(ResponseEntity.ok()
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .body("{\\"summary\\":{\\"trade_count\\":0}}"));
+
+        mvc.perform(post("/api/v1/backtests/run")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\\"instrument_id\\":\\"NSE:NIFTY:INDEX\\"}"))
+                .andExpect(status().isOk())
+                .andExpect(content().json("{\\"summary\\":{\\"trade_count\\":0}}"));
+    }
+
     @Test
     void importEndpointPreservesTradingEngineErrorStatus() throws Exception {
         when(tradingEngine.importCsv(anyString()))
