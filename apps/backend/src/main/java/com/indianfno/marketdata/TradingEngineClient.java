@@ -78,6 +78,13 @@ public class TradingEngineClient {
                 .body(requestJson));
     }
 
+    public ResponseEntity<String> calculatePositionSize(String requestJson) {
+        return execute(client.post()
+                .uri("/api/v1/risk/position-size")
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(requestJson));
+    }
+
     public ResponseEntity<String> runBacktest(String requestJson) {
         return execute(client.post()
                 .uri("/api/v1/backtests/run")
