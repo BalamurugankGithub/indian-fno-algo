@@ -7,6 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 class Exchange(str, Enum):
     NSE = "NSE"
+    BSE = "BSE"
 
 
 class MarketSegment(str, Enum):
