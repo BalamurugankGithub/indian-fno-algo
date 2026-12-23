@@ -25,11 +25,11 @@ Candidate broker integrations are Dhan, Groww, Lemonn and INDmoney. Their API av
 2. Canonical market-data contracts, configurable instrument universe and persistence foundation
 3. Java–Python API gateway integration
 4. Historical market-data ingestion and quality validation
-5. Strategy and indicator modules
-6. Realistic backtesting with brokerage, statutory charges, slippage, and execution assumptions
-7. Dashboard and paper trading
-8. Broker adapter integration after official capability and eligibility checks
-9. Live execution only after explicit configuration and extensive testing
+5. Technical indicators (EMA, RSI, session VWAP, ATR)\n6. Strategy modules
+7. Realistic backtesting with brokerage, statutory charges, slippage, and execution assumptions
+8. Dashboard and paper trading
+9. Broker adapter integration after official capability and eligibility checks
+10. Live execution only after explicit configuration and extensive testing
 
 ## Getting started
 See [docs/development/local-setup.md](docs/development/local-setup.md). Copy `.env.example` to `.env` and never commit real credentials or broker API secrets.
@@ -49,3 +49,8 @@ and the synthetic sample at
 `apps/trading-engine/samples/market-data/nifty-5m-simulated.csv`.
 
 The Python service validates and transactionally persists accepted candles in PostgreSQL. Spring Boot now provides a gateway for CSV validation/import, candle retrieval and enabled-underlying lookup. Live order execution is not implemented.
+
+
+## Technical indicators
+
+The Python engine provides configurable EMA, Wilder RSI, India-session VWAP and Wilder ATR calculations through `POST /api/v1/indicators/calculate`. The Spring Boot API gateway exposes the same route. See [the indicator guide](docs/architecture/technical-indicators.md). Indicator warm-up values are null; indicators are not trading signals.
