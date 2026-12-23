@@ -10,7 +10,7 @@ Paper trading is a simulated ledger backed by PostgreSQL. It is not connected to
 2. Submit a long-option entry. The order is persisted as `PENDING`.
 3. Submit canonical market candles to the account's paper market-data processor. Pending orders fill at the next processed candle's open with adverse configured slippage.
 4. Before entry fill, the engine calculates whole-lot risk sizing using account risk limits, realized daily P&L, aggregate open risk, premium capital requirement, configured costs and slippage. If the requested lots exceed the permitted lots, the order is rejected rather than silently resized.
-5. Existing positions are checked against stop and target levels on each subsequent candle. If both are touched in one candle, stop loss takes precedence. A gap through a stop/target is filled from the candle open when that is less favourable/more conservative for the long position.
+5. Existing positions are checked against stop and target levels on each subsequent candle. If both are touched in one candle, stop loss takes precedence. A gap below the stop fills from the worse candle open; a gap above the target does not receive favourable price improvement and fills at the target.
 6. Manual exits are queued and filled at the next processed candle open. Closed positions and fills are written to the immutable trade ledger.
 
 ## API
