@@ -1,0 +1,45 @@
+{
+  "schema_version": 1,
+  "description": "Configurable underlying universe. Enable additional indices without changing strategy code.",
+  "underlyings": [
+    {
+      "symbol": "NIFTY",
+      "display_name": "NIFTY 50",
+      "exchange": "NSE",
+      "enabled": true,
+      "segments": [
+        "DERIVATIVES"
+      ],
+      "instrument_types": [
+        "FUTURE",
+        "OPTION"
+      ]
+    },
+    {
+      "symbol": "BANKNIFTY",
+      "display_name": "NIFTY Bank",
+      "exchange": "NSE",
+      "enabled": true,
+      "segments": [
+        "DERIVATIVES"
+      ],
+      "instrument_types": [
+        "FUTURE",
+        "OPTION"
+      ]
+    },
+    {
+      "symbol": "SENSEX",
+      "display_name": "BSE SENSEX",
+      "exchange": "BSE",
+      "enabled": false,
+      "segments": [
+        "DERIVATIVES"
+      ],
+      "instrument_types": [
+        "FUTURE",
+        "OPTION"
+      ]
+    }
+  ]
+}
