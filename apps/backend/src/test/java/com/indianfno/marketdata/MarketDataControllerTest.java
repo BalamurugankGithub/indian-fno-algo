@@ -24,6 +24,17 @@ class MarketDataControllerTest {
     private TradingEngineClient tradingEngine;
 
     @Test
+    void providerStatusEndpointForwardsReadinessWithoutCredentials() throws Exception {
+        when(tradingEngine.getProviderStatus())
+                .thenReturn(ResponseEntity.ok().contentType(MediaType.APPLICATION_JSON)
+                        .body("{\"providers\":[{\"provider_id\":\"DHAN\",\"readiness\":\"DISABLED\"}]}"));
+
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get("/api/v1/providers/status"))
+                .andExpect(status().isOk())
+                .andExpect(content().json("{\"providers\":[{\"provider_id\":\"DHAN\",\"readiness\":\"DISABLED\"}]}"));
+    }
+
+    @Test
     void paperAccountCreationForwardsJsonRequest() throws Exception {
         when(tradingEngine.createPaperAccount(anyString()))
                 .thenReturn(ResponseEntity.ok()
