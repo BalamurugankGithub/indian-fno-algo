@@ -24,6 +24,48 @@ class MarketDataControllerTest {
     private TradingEngineClient tradingEngine;
 
     @Test
+    void paperAccountCreationForwardsJsonRequest() throws Exception {
+        when(tradingEngine.createPaperAccount(anyString()))
+                .thenReturn(ResponseEntity.ok()
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .body("{\"account_id\":\"paper-1\",\"available_cash\":\"100000\"}"));
+
+        mvc.perform(post("/api/v1/paper/accounts")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"account_id\":\"paper-1\",\"starting_capital\":\"100000\"}"))
+                .andExpect(status().isOk())
+                .andExpect(content().json("{\"account_id\":\"paper-1\",\"available_cash\":\"100000\"}"));
+    }
+
+    @Test
+    void paperEntryOrderForwardsJsonRequest() throws Exception {
+        when(tradingEngine.submitPaperEntry(anyString()))
+                .thenReturn(ResponseEntity.ok()
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .body("{\"order_id\":\"order-1\",\"status\":\"PENDING\"}"));
+
+        mvc.perform(post("/api/v1/paper/orders/entry")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"account_id\":\"paper-1\",\"client_order_id\":\"c1\"}"))
+                .andExpect(status().isOk())
+                .andExpect(content().json("{\"order_id\":\"order-1\",\"status\":\"PENDING\"}"));
+    }
+
+    @Test
+    void paperCandleProcessingForwardsJsonRequest() throws Exception {
+        when(tradingEngine.processPaperCandle(anyString()))
+                .thenReturn(ResponseEntity.ok()
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .body("{\"filled_order_ids\":[\"order-1\"],\"rejected_orders\":[]}"));
+
+        mvc.perform(post("/api/v1/paper/market-data/process")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"account_id\":\"paper-1\",\"candle\":{}}"))
+                .andExpect(status().isOk())
+                .andExpect(content().json("{\"filled_order_ids\":[\"order-1\"],\"rejected_orders\":[]}"));
+    }
+
+    @Test
     void validationEndpointForwardsCsvAndReturnsEngineResponse() throws Exception {
         when(tradingEngine.validateCsv(anyString()))
                 .thenReturn(ResponseEntity.ok()
