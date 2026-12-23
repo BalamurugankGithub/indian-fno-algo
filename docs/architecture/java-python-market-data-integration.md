@@ -11,7 +11,7 @@ The Java backend forwards these routes to the Python engine without reimplementi
 | `POST /api/v1/market-data/import/validate` | Same path | Validate CSV without writing |
 | `POST /api/v1/market-data/import` | Same path | Validate and transactionally persist CSV |
 | `GET /api/v1/market-data/candles` | Same path | Retrieve candles by instrument, interval and time range |
-| `GET /api/v1/universe/underlyings` | Same path | Read enabled underlyings |
+| `GET /api/v1/universe/underlyings` | Same path | Read enabled underlyings |\n| `POST /api/v1/indicators/calculate` | Same path | Calculate EMA, RSI, session VWAP and ATR |
 
 CSV routes accept `text/csv`. Candle retrieval requires `instrument_id`, `interval`, timezone-aware `start` and `end`; `limit` defaults to 50,000.
 
