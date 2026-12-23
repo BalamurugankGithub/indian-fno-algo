@@ -3,11 +3,9 @@
 A broker-independent algorithmic trading platform for Indian NSE derivatives, built with a modular Java + Python architecture.
 
 ## Initial scope
-
 The first milestone establishes a local development environment and foundations for historical backtesting and paper trading. Live order execution is intentionally disabled in the initial scaffold.
 
 ## Architecture
-
 - **Frontend:** React, TypeScript, Vite
 - **Application backend:** Java 21, Spring Boot
 - **Quantitative engine:** Python, FastAPI
@@ -15,42 +13,23 @@ The first milestone establishes a local development environment and foundations 
 - **Local infrastructure:** Docker Compose
 - **Integration:** versioned JSON contracts between Java and Python
 
-Spring Boot owns API/application workflows, orchestration, and centralized risk validation. Python owns indicators, strategy calculations, signal generation, and backtesting. Broker-specific functionality will be isolated behind an adapter interface; no broker has been selected.
+Spring Boot owns API/application workflows, orchestration, and centralized risk validation. Python owns indicators, strategy calculations, signal generation, and backtesting. Broker-specific functionality is isolated behind adapters; strategy code consumes canonical market-data contracts only.
 
-## Planned repository layout
-
-```text
-apps/
-  backend/          Spring Boot application
-  frontend/         React dashboard
-  trading-engine/   Python quantitative engine
-packages/
-  trading-contracts/ Versioned cross-language API contracts
-infrastructure/
-  postgres/
-  docker/
-docs/
-  architecture/
-  strategies/
-tests/
-  integration/
-```
+Candidate integrations are Dhan, Groww, Lemonn and INDmoney. Their API availability, F&O coverage, historical data, streaming permissions and automated-order terms are not assumed and must be verified before an adapter is implemented.
 
 ## Safety-first roadmap
-
 1. Local scaffold and infrastructure
-2. Java–Python contract and integration
-3. Historical market-data ingestion
-4. Strategy and indicator modules
-5. Realistic backtesting with brokerage, statutory charges, slippage, and execution assumptions
-6. Dashboard and paper trading
-7. Broker adapter integration after validation
-8. Live execution only after explicit configuration and extensive testing
+2. Canonical market-data contracts and persistence foundation
+3. Java–Python contract and integration
+4. Historical market-data ingestion and quality validation
+5. Strategy and indicator modules
+6. Realistic backtesting with brokerage, statutory charges, slippage, and execution assumptions
+7. Dashboard and paper trading
+8. Broker adapter integration after official capability and eligibility checks
+9. Live execution only after explicit configuration and extensive testing
 
 ## Getting started
-
-See [docs/local-development.md](docs/local-development.md). Copy `.env.example` to `.env` and never commit real credentials or broker API secrets.
+See [docs/development/local-setup.md](docs/development/local-setup.md). Copy `.env.example` to `.env` and never commit real credentials or broker API secrets.
 
 ## Disclaimer
-
 This software is for development, research, backtesting, and paper-trading purposes. It does not guarantee profits or provide investment advice. Validate data quality, assumptions, risk controls, and broker/exchange requirements before any real-money use.
