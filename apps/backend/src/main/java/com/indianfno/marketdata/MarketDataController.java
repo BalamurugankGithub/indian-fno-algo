@@ -63,6 +63,11 @@ public class MarketDataController {
         return forward(tradingEngine.getCandles(instrumentId, interval, start, end, limit));
     }
 
+    @PostMapping(value = "/strategies/ema-crossover/signals", consumes = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<String> generateStrategySignals(@RequestBody String requestJson) {
+        return forward(tradingEngine.generateStrategySignals(requestJson));
+    }
+
     @PostMapping(value = "/indicators/calculate", consumes = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<String> calculateIndicators(@RequestBody String requestJson) {
         return forward(tradingEngine.calculateIndicators(requestJson));
