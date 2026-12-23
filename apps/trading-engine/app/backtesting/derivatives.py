@@ -38,6 +38,7 @@ def run_long_option_backtest(
     cash = request.starting_capital
     position = None
     pending_entry = False
+    pending_exit = False
     trades: list[dict] = []
     equity_curve: list[dict] = [{"timestamp": candles[0].timestamp, "equity": str(cash)}]
     costs = request.costs
@@ -69,6 +70,9 @@ def run_long_option_backtest(
 
     for index, candle in enumerate(candles):
         opened = False
+        if pending_exit and position is not None:
+            close_position(index, candle.open, "EMA_CROSS_CLOSE")
+        pending_exit = False
         if pending_entry and position is None:
             entry_price = _fill_price(candle.open, "BUY", costs.slippage_bps)
             entry_cost = _order_costs(entry_price, quantity, "BUY", costs)
@@ -98,7 +102,7 @@ def run_long_option_backtest(
                 if position is None and crossed_up:
                     pending_entry = True
                 elif position is not None and crossed_down:
-                    close_position(index, candle.close, "EMA_CROSS_CLOSE")
+                    pending_exit = True
 
     if position is not None:
         close_position(len(candles) - 1, candles[-1].close, "END_OF_DATA")
