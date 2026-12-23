@@ -92,6 +92,13 @@ public class TradingEngineClient {
                 .body(requestJson));
     }
 
+    public ResponseEntity<String> runDerivativeBacktest(String requestJson) {
+        return execute(client.post()
+                .uri("/api/v1/backtests/derivatives/run")
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(requestJson));
+    }
+
     public ResponseEntity<String> getUnderlyings() {
         return execute(client.get().uri("/api/v1/universe/underlyings"));
     }
