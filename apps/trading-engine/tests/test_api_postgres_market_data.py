@@ -1,6 +1,7 @@
 import os
 
 import psycopg
+from decimal import Decimal
 import pytest
 from fastapi.testclient import TestClient
 
@@ -75,4 +76,4 @@ def test_candle_query_endpoint_returns_persisted_data():
 
     assert response.status_code == 200
     assert response.json()["count"] == 1
-    assert response.json()["candles"][0]["close"] == "25010"
+    assert Decimal(response.json()["candles"][0]["close"]) == Decimal("25010")
