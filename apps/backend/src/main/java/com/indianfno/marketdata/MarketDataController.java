@@ -48,8 +48,9 @@ public class MarketDataController {
             @RequestParam(required = false) String underlying,
             @RequestParam(required = false) String expiry,
             @RequestParam(name = "instrument_type", required = false) String instrumentType,
-            @RequestParam(name = "option_type", required = false) String optionType) {
-        return forward(tradingEngine.getContracts(underlying, expiry, instrumentType, optionType));
+            @RequestParam(name = "option_type", required = false) String optionType,
+            @RequestParam(name = "strike_price", required = false) String strikePrice) {
+        return forward(tradingEngine.getContracts(underlying, expiry, instrumentType, optionType, strikePrice));
     }
 
     @GetMapping("/market-data/candles")
