@@ -67,6 +67,20 @@ class MarketDataControllerTest {
     }
 
     @Test
+    void derivativeBacktestEndpointForwardsJsonRequest() throws Exception {
+        when(tradingEngine.runDerivativeBacktest(anyString()))
+                .thenReturn(ResponseEntity.ok()
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .body("{\\"contract\\":{\\"lot_size\\":75},\\"summary\\":{\\"trade_count\\":1}}"));
+
+        mvc.perform(post("/api/v1/backtests/derivatives/run")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\\"contract_id\\":\\"NSE:NIFTY:2027-01-28:25000:CE\\"}"))
+                .andExpect(status().isOk())
+                .andExpect(content().json("{\\"contract\\":{\\"lot_size\\":75},\\"summary\\":{\\"trade_count\\":1}}"));
+    }
+
+    @Test
     void backtestEndpointForwardsJsonRequest() throws Exception {
         when(tradingEngine.runBacktest(anyString()))
                 .thenReturn(ResponseEntity.ok()
