@@ -41,7 +41,12 @@ public class MarketDataController {
         return forward(tradingEngine.getCandles(instrumentId, interval, start, end, limit));
     }
 
-    @PostMapping(value = "/indicators/calculate", consumes = MediaType.APPLICATION_JSON_VALUE)\n    public ResponseEntity<String> calculateIndicators(@RequestBody String requestJson) {\n        return forward(tradingEngine.calculateIndicators(requestJson));\n    }\n\n    @GetMapping("/universe/underlyings")
+    @PostMapping(value = "/indicators/calculate", consumes = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<String> calculateIndicators(@RequestBody String requestJson) {
+        return forward(tradingEngine.calculateIndicators(requestJson));
+    }
+
+    @GetMapping("/universe/underlyings")
     public ResponseEntity<String> underlyings() {
         return forward(tradingEngine.getUnderlyings());
     }
