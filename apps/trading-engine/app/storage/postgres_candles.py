@@ -70,6 +70,21 @@ class PostgresCandleRepository:
             ).fetchall()
         return index_ids | {row[0] for row in rows}
 
+    def get_contract(self, instrument_id: str) -> Instrument | None:
+        """Load one active derivative contract from the canonical registry."""
+        with psycopg.connect(self.database_url, row_factory=dict_row) as connection:
+            row = connection.execute(
+                """
+                SELECT instrument_id, exchange, segment, instrument_type,
+                       trading_symbol, underlying_symbol, expiry_date,
+                       strike_price, option_type, lot_size, tick_size, is_active
+                FROM instruments
+                WHERE instrument_id = %s AND segment = 'DERIVATIVES'
+                """,
+                (instrument_id,),
+            ).fetchone()
+        return Instrument.model_validate(row) if row else None
+
     def list_contracts(
         self,
         underlying: str | None = None,
