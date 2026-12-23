@@ -142,6 +142,31 @@ def get_market_data_candles(
     }
 
 
+@app.post("/api/v1/backtests/run")
+def run_backtest(request: BacktestRequest) -> dict:
+    """Run a historical simulation over candles persisted in PostgreSQL."""
+    if request.instrument_id not in _allowed_instrument_ids():
+        raise HTTPException(status_code=404, detail="Unknown or disabled instrument_id")
+    try:
+        repository = PostgresCandleRepository()
+        candles = repository.get_candles(
+            instrument_id=request.instrument_id,
+            interval=request.interval.value,
+            start=request.start,
+            end=request.end,
+            limit=request.candle_limit,
+        )
+        if not candles:
+            raise HTTPException(status_code=422, detail="No stored candles found for the requested range")
+        return run_ema_crossover_backtest(candles, request)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except psycopg.Error as exc:
+        raise HTTPException(status_code=503, detail="Backtest market-data query failed") from exc
+
+
 @app.post("/api/v1/indicators/calculate")
 def calculate_indicators(request: IndicatorCalculationRequest) -> dict:
     """Calculate EMA, RSI, session VWAP and ATR for supplied canonical candles."""
