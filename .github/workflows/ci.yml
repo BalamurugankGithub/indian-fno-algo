@@ -58,4 +58,4 @@ jobs:
           distribution: temurin
           java-version: "21"
           cache: maven
-      - run: mvn -B test
+      - name: Run Maven tests with transient repository retry\n        shell: bash\n        run: |\n          for attempt in 1 2 3; do\n            if mvn -B -Dmaven.wagon.http.retryHandler.count=5 test; then\n              exit 0\n            fi\n            if [ "$attempt" -lt 3 ]; then\n              echo "Maven dependency resolution failed; retrying in 20 seconds (attempt $attempt/3)"\n              sleep 20\n            fi\n          done\n          exit 1
