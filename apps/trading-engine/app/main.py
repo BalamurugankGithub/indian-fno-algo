@@ -1,4 +1,5 @@
-from datetime import datetime
+from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
 from decimal import Decimal
 
 import psycopg
@@ -7,9 +8,11 @@ from starlette.concurrency import run_in_threadpool
 
 from app.contracts.market_data import CandleInterval
 from app.contracts.backtesting import BacktestRequest
+from app.contracts.derivative_backtesting import DerivativeBacktestRequest
 from app.contracts.risk import PositionSizingRequest
 from app.risk.position_sizing import calculate_position_size
 from app.backtesting.engine import run_ema_crossover_backtest
+from app.backtesting.derivatives import run_long_option_backtest
 from app.contracts.indicators import IndicatorCalculationRequest
 from app.indicators.technical import calculate_technical_indicators
 from app.ingestion.csv_candles import parse_candle_csv
@@ -252,6 +255,49 @@ def run_backtest(request: BacktestRequest) -> dict:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except psycopg.Error as exc:
         raise HTTPException(status_code=503, detail="Backtest market-data query failed") from exc
+
+
+@app.post("/api/v1/backtests/derivatives/run")
+def run_derivative_backtest(request: DerivativeBacktestRequest) -> dict:
+    """Run a lot-sized historical backtest for one registered long-option contract."""
+    enabled = {item.symbol for item in get_enabled_underlyings()}
+    try:
+        repository = PostgresCandleRepository()
+        contract = repository.get_contract(request.contract_id)
+        if contract is None or not contract.is_active:
+            raise HTTPException(status_code=404, detail="Unknown or inactive derivative contract")
+        if contract.underlying_symbol not in enabled:
+            raise HTTPException(status_code=404, detail="Contract underlying is not enabled")
+        if contract.instrument_type.value != "OPTION":
+            raise HTTPException(status_code=422, detail="Initial derivative backtesting supports OPTION contracts only")
+        if contract.expiry_date is None:
+            raise HTTPException(status_code=422, detail="Registered option contract is missing expiry_date")
+        india = ZoneInfo("Asia/Kolkata")
+        start_date = request.start.astimezone(india).date()
+        end_date = request.end.astimezone(india).date()
+        if start_date > contract.expiry_date or end_date > contract.expiry_date + timedelta(days=1):
+            raise HTTPException(
+                status_code=422,
+                detail="Backtest range must not extend beyond the registered contract expiry day; expiry settlement is not simulated",
+            )
+        candles = repository.get_candles(
+            instrument_id=request.contract_id,
+            interval=request.interval.value,
+            start=request.start,
+            end=request.end,
+            limit=request.candle_limit,
+        )
+        if not candles:
+            raise HTTPException(status_code=422, detail="No stored contract candles found for the requested range")
+        return run_long_option_backtest(candles, contract, request)
+    except HTTPException:
+        raise
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except psycopg.Error as exc:
+        raise HTTPException(status_code=503, detail="Derivative backtest market-data query failed") from exc
 
 
 @app.post("/api/v1/indicators/calculate")
