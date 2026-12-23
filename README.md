@@ -51,6 +51,6 @@ and the synthetic sample at
 The Python service validates and transactionally persists accepted candles in PostgreSQL. Spring Boot now provides a gateway for CSV validation/import, candle retrieval and enabled-underlying lookup. Live order execution is not implemented.
 
 
-## Technical indicators
+## Historical backtesting\n\nThe first backtesting release supports configurable EMA crossovers over PostgreSQL candle history through `POST /api/v1/backtests/run` (also exposed by Spring Boot). Signals are filled at the next candle open with configurable slippage and cost assumptions. See [the backtesting guide](docs/architecture/historical-backtesting.md). Costs default to zero and must be configured using the applicable broker and statutory schedule. This simulator is research-only; it does not place orders.\n\n## Technical indicators
 
 The Python engine provides configurable EMA, Wilder RSI, India-session VWAP and Wilder ATR calculations through `POST /api/v1/indicators/calculate`. The Spring Boot API gateway exposes the same route. See [the indicator guide](docs/architecture/technical-indicators.md). Indicator warm-up values are null; indicators are not trading signals.
