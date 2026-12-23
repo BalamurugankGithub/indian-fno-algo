@@ -1,0 +1,46 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: indian-fno-postgres
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-indian_fno}
+      POSTGRES_USER: ${POSTGRES_USER:-algo}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change_me_locally}
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./infrastructure/postgres/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-algo} -d ${POSTGRES_DB:-indian_fno}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  trading-engine:
+    build: ./apps/trading-engine
+    container_name: indian-fno-engine
+    ports:
+      - "${ENGINE_PORT:-8000}:8000"
+
+  backend:
+    build: ./apps/backend
+    container_name: indian-fno-backend
+    environment:
+      TRADING_ENGINE_URL: http://trading-engine:8000
+    ports:
+      - "${BACKEND_PORT:-8080}:8080"
+    depends_on:
+      - trading-engine
+      - postgres
+
+  frontend:
+    build: ./apps/frontend
+    container_name: indian-fno-frontend
+    ports:
+      - "${FRONTEND_PORT:-5173}:80"
+    depends_on:
+      - backend
+
+volumes:
+  postgres_data:
