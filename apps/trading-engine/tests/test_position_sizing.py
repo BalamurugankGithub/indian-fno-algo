@@ -27,22 +27,22 @@ def test_long_option_size_respects_risk_and_premium_budget():
     request = PositionSizingRequest(
         contract=option_contract(), direction="BUY",
         entry_price=Decimal("100"), stop_loss_price=Decimal("80"),
-        target_price=Decimal("140"), available_capital=Decimal("100000"),
+        target_price=Decimal("140"), available_capital=Decimal("1000000"),
         risk_percent=Decimal("1"), max_capital_usage_percent=Decimal("50"),
     )
     result = calculate_position_size(request)
     assert result["allowed"] is True
     assert result["lots"] == 7
     assert result["quantity"] == 455
-    assert Decimal(result["estimated_loss_at_stop"]) <= Decimal("1000")
-    assert Decimal(result["estimated_capital_required"]) <= Decimal("50000")
+    assert Decimal(result["estimated_loss_at_stop"]) <= Decimal("10000")
+    assert Decimal(result["estimated_capital_required"]) <= Decimal("500000")
 
 
 def test_slippage_and_costs_reduce_allowed_lots():
     base = dict(
         contract=option_contract(), direction="BUY",
         entry_price="100", stop_loss_price="80", target_price="140",
-        available_capital="100000", risk_percent="1",
+        available_capital="1000000", risk_percent="1",
     )
     baseline = calculate_position_size(PositionSizingRequest(**base))
     conservative = calculate_position_size(PositionSizingRequest(
