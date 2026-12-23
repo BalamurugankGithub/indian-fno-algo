@@ -33,3 +33,10 @@ def test_missing_lot_size_is_rejected():
     row = VALID.replace(",CE,65,0.05", ",CE,,0.05")
     report = parse_contract_master_csv(HEADER + row)
     assert report.rejected_rows == 1
+
+
+def test_inactive_contract_row_is_accepted_for_deactivation():
+    row = VALID.replace(",true", ",false")
+    report = parse_contract_master_csv(HEADER + row)
+    assert report.accepted_rows == 1
+    assert report.contracts[0].is_active is False
