@@ -23,7 +23,7 @@ Candidate broker integrations are Dhan, Groww, Lemonn and INDmoney. Their API av
 ## Safety-first roadmap
 1. Local scaffold and infrastructure
 2. Canonical market-data contracts, configurable instrument universe and persistence foundation
-3. Java–Python contract and integration
+3. Java–Python API gateway integration
 4. Historical market-data ingestion and quality validation
 5. Strategy and indicator modules
 6. Realistic backtesting with brokerage, statutory charges, slippage, and execution assumptions
