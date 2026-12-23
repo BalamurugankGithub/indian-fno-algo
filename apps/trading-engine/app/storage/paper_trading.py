@@ -1,0 +1,454 @@
+import os
+from datetime import datetime, timezone
+from decimal import Decimal
+from uuid import uuid4
+from zoneinfo import ZoneInfo
+
+import psycopg
+from psycopg.rows import dict_row
+
+from app.contracts.market_data import Candle, Instrument, InstrumentType
+from app.contracts.paper_trading import (
+    PaperAccountCreate,
+    PaperEntryOrderRequest,
+    PaperExitOrderRequest,
+)
+from app.contracts.risk import PositionSizingRequest, TradeDirection
+from app.backtesting.engine import _fill_price, _order_costs
+from app.risk.position_sizing import calculate_position_size
+from app.universe import UnderlyingConfig
+
+ZERO = Decimal("0")
+IST = ZoneInfo("Asia/Kolkata")
+
+
+class PaperTradingRepository:
+    """Transactional paper-only order, position and trade ledger."""
+
+    def __init__(self, database_url: str | None = None):
+        self.database_url = database_url or os.getenv("DATABASE_URL")
+        if not self.database_url:
+            raise RuntimeError("DATABASE_URL is not configured")
+
+    @staticmethod
+    def _contract(connection, contract_id: str) -> Instrument | None:
+        row = connection.execute(
+            """
+            SELECT instrument_id, exchange, segment, instrument_type,
+                   trading_symbol, underlying_symbol, expiry_date,
+                   strike_price, option_type, lot_size, tick_size, is_active
+            FROM instruments WHERE instrument_id = %s AND segment = 'DERIVATIVES'
+            """,
+            (contract_id,),
+        ).fetchone()
+        return Instrument.model_validate(row) if row else None
+
+    def create_account(self, request: PaperAccountCreate) -> dict:
+        with psycopg.connect(self.database_url, row_factory=dict_row) as connection:
+            row = connection.execute(
+                """
+                INSERT INTO paper_accounts (
+                    account_id, starting_capital, available_cash, risk_percent,
+                    max_daily_loss_percent, max_total_open_risk_percent,
+                    max_capital_usage_percent, brokerage_per_order,
+                    exchange_transaction_rate, sebi_turnover_rate, stt_sell_rate,
+                    stamp_buy_rate, gst_rate, slippage_bps
+                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                ON CONFLICT (account_id) DO NOTHING
+                RETURNING account_id, starting_capital, available_cash
+                """,
+                (
+                    request.account_id, request.starting_capital, request.starting_capital,
+                    request.risk_percent, request.max_daily_loss_percent,
+                    request.max_total_open_risk_percent, request.max_capital_usage_percent,
+                    request.brokerage_per_order, request.exchange_transaction_rate,
+                    request.sebi_turnover_rate, request.stt_sell_rate,
+                    request.stamp_buy_rate, request.gst_rate, request.slippage_bps,
+                ),
+            ).fetchone()
+            if row is None:
+                row = connection.execute(
+                    "SELECT account_id, starting_capital, available_cash FROM paper_accounts WHERE account_id = %s",
+                    (request.account_id,),
+                ).fetchone()
+                if Decimal(row["starting_capital"]) != request.starting_capital:
+                    raise ValueError("account_id already exists with a different starting_capital")
+        return {key: str(value) if isinstance(value, Decimal) else value for key, value in row.items()}
+
+    def submit_entry(self, request: PaperEntryOrderRequest, enabled_underlyings: list[UnderlyingConfig]) -> dict:
+        order_id = str(uuid4())
+        enabled = {item.symbol for item in enabled_underlyings}
+        with psycopg.connect(self.database_url, row_factory=dict_row) as connection:
+            account = connection.execute(
+                "SELECT account_id FROM paper_accounts WHERE account_id = %s",
+                (request.account_id,),
+            ).fetchone()
+            if not account:
+                raise ValueError("Unknown paper account")
+            contract = self._contract(connection, request.contract_id)
+            if contract is None or not contract.is_active:
+                raise ValueError("Unknown or inactive registered derivative contract")
+            if contract.instrument_type != InstrumentType.OPTION:
+                raise ValueError("Paper trading currently supports long option contracts only")
+            if contract.underlying_symbol not in enabled:
+                raise ValueError("Contract underlying is not enabled")
+            existing = connection.execute(
+                "SELECT order_id, status FROM paper_orders WHERE account_id = %s AND client_order_id = %s",
+                (request.account_id, request.client_order_id),
+            ).fetchone()
+            if existing:
+                return {"order_id": str(existing["order_id"]), "status": existing["status"], "idempotent_replay": True}
+            open_position = connection.execute(
+                "SELECT 1 FROM paper_positions WHERE account_id = %s AND contract_id = %s AND status = 'OPEN'",
+                (request.account_id, request.contract_id),
+            ).fetchone()
+            if open_position:
+                raise ValueError("An open paper position already exists for this contract")
+            if request.stop_loss_price >= request.target_price:
+                raise ValueError("Long option stop must be below target")
+            connection.execute(
+                """
+                INSERT INTO paper_orders (
+                    order_id, account_id, client_order_id, contract_id, side,
+                    lots, quantity, stop_loss_price, target_price, status
+                ) VALUES (%s, %s, %s, %s, 'BUY', %s, %s, %s, %s, 'PENDING')
+                """,
+                (order_id, request.account_id, request.client_order_id, request.contract_id,
+                 request.lots, request.lots * contract.lot_size,
+                 request.stop_loss_price, request.target_price),
+            )
+        return {"order_id": order_id, "status": "PENDING", "idempotent_replay": False}
+
+    def submit_exit(self, request: PaperExitOrderRequest) -> dict:
+        order_id = str(uuid4())
+        with psycopg.connect(self.database_url, row_factory=dict_row) as connection:
+            existing = connection.execute(
+                "SELECT order_id, status FROM paper_orders WHERE account_id = %s AND client_order_id = %s",
+                (request.account_id, request.client_order_id),
+            ).fetchone()
+            if existing:
+                return {"order_id": str(existing["order_id"]), "status": existing["status"], "idempotent_replay": True}
+            position = connection.execute(
+                """
+                SELECT position_id, contract_id, lots, quantity
+                FROM paper_positions
+                WHERE position_id = %s::uuid AND account_id = %s AND status = 'OPEN'
+                """,
+                (request.position_id, request.account_id),
+            ).fetchone()
+            if not position:
+                raise ValueError("Unknown or already closed paper position")
+            connection.execute(
+                """
+                INSERT INTO paper_orders (
+                    order_id, account_id, client_order_id, contract_id, position_id,
+                    side, lots, quantity, status
+                ) VALUES (%s, %s, %s, %s, %s::uuid, 'SELL', %s, %s, 'PENDING')
+                """,
+                (order_id, request.account_id, request.client_order_id,
+                 position["contract_id"], request.position_id,
+                 position["lots"], position["quantity"]),
+            )
+        return {"order_id": order_id, "status": "PENDING", "idempotent_replay": False}
+
+    @staticmethod
+    def _account_cost_model(account: dict) -> dict:
+        return {
+            "brokerage_per_order": account["brokerage_per_order"],
+            "exchange_transaction_rate": account["exchange_transaction_rate"],
+            "sebi_turnover_rate": account["sebi_turnover_rate"],
+            "stt_sell_rate": account["stt_sell_rate"],
+            "stamp_buy_rate": account["stamp_buy_rate"],
+            "gst_rate": account["gst_rate"],
+            "slippage_bps": account["slippage_bps"],
+        }
+
+    def process_candle(self, account_id: str, candle: Candle, enabled_underlyings: list[UnderlyingConfig]) -> dict:
+        """Fill pending paper orders at this bar's open and evaluate existing stops/targets."""
+        enabled = {item.symbol for item in enabled_underlyings}
+        filled: list[str] = []
+        rejected: list[dict] = []
+        auto_exits: list[str] = []
+        with psycopg.connect(self.database_url, row_factory=dict_row) as connection:
+            account = connection.execute(
+                "SELECT * FROM paper_accounts WHERE account_id = %s FOR UPDATE",
+                (account_id,),
+            ).fetchone()
+            if not account:
+                raise ValueError("Unknown paper account")
+            contract = self._contract(connection, candle.instrument_id)
+            if contract is None or not contract.is_active or contract.underlying_symbol not in enabled:
+                raise ValueError("Candle must belong to an active registered contract with an enabled underlying")
+            if contract.instrument_type != InstrumentType.OPTION:
+                raise ValueError("Paper trading currently supports long option contracts only")
+
+            orders = connection.execute(
+                """
+                SELECT * FROM paper_orders
+                WHERE account_id = %s AND contract_id = %s AND status = 'PENDING'
+                ORDER BY requested_at, order_id FOR UPDATE
+                """,
+                (account_id, candle.instrument_id),
+            ).fetchall()
+            cost_model = self._account_cost_model(account)
+            just_opened: set[str] = set()
+
+            for order in orders:
+                if order["side"] == "BUY":
+                    existing_position = connection.execute(
+                        "SELECT 1 FROM paper_positions WHERE account_id = %s AND contract_id = %s AND status = 'OPEN'",
+                        (account_id, candle.instrument_id),
+                    ).fetchone()
+                    if existing_position:
+                        connection.execute(
+                            "UPDATE paper_orders SET status = 'REJECTED', rejection_reason = 'POSITION_ALREADY_OPEN' WHERE order_id = %s",
+                            (order["order_id"],),
+                        )
+                        rejected.append({"order_id": str(order["order_id"]), "reason": "POSITION_ALREADY_OPEN"})
+                        continue
+
+                    local_day = candle.timestamp.astimezone(IST).date()
+                    daily = connection.execute(
+                        """
+                        SELECT COALESCE(SUM(realized_pnl), 0) AS pnl
+                        FROM paper_trades
+                        WHERE account_id = %s AND realized_pnl IS NOT NULL
+                          AND (traded_at AT TIME ZONE 'Asia/Kolkata')::date = %s
+                        """,
+                        (account_id, local_day),
+                    ).fetchone()
+                    open_risk_row = connection.execute(
+                        "SELECT COALESCE(SUM(open_risk), 0) AS risk FROM paper_positions WHERE account_id = %s AND status = 'OPEN'",
+                        (account_id,),
+                    ).fetchone()
+                    entry_price = _fill_price(candle.open, "BUY", account["slippage_bps"])
+                    estimated_cost_per_lot = account["brokerage_per_order"] * Decimal("2")
+                    slippage_per_unit = entry_price * account["slippage_bps"] / Decimal("10000")
+                    sizing = calculate_position_size(PositionSizingRequest(
+                        contract=contract,
+                        direction=TradeDirection.BUY,
+                        entry_price=entry_price,
+                        stop_loss_price=order["stop_loss_price"],
+                        target_price=order["target_price"],
+                        available_capital=account["starting_capital"],
+                        risk_percent=account["risk_percent"],
+                        max_capital_usage_percent=account["max_capital_usage_percent"],
+                        estimated_round_trip_cost_per_lot=estimated_cost_per_lot,
+                        slippage_per_unit=slippage_per_unit,
+                        daily_realized_loss=max(ZERO, -daily["pnl"]),
+                        max_daily_loss_percent=account["max_daily_loss_percent"],
+                        current_open_risk=open_risk_row["risk"],
+                        max_total_open_risk_percent=account["max_total_open_risk_percent"],
+                        max_lots=order["lots"],
+                    ))
+                    if not sizing["allowed"] or sizing["lots"] < order["lots"]:
+                        reason = sizing["reason"] or "REQUESTED_LOTS_EXCEED_RISK_LIMIT"
+                        connection.execute(
+                            "UPDATE paper_orders SET status = 'REJECTED', rejection_reason = %s WHERE order_id = %s",
+                            (reason, order["order_id"]),
+                        )
+                        rejected.append({"order_id": str(order["order_id"]), "reason": reason, "risk_check": sizing})
+                        continue
+
+                    quantity = order["quantity"]
+                    entry_cost = _order_costs(entry_price, quantity, "BUY", type("Costs", (), cost_model)())
+                    debit = entry_price * quantity + entry_cost
+                    if debit > account["available_cash"]:
+                        reason = "INSUFFICIENT_PAPER_CASH"
+                        connection.execute(
+                            "UPDATE paper_orders SET status = 'REJECTED', rejection_reason = %s WHERE order_id = %s",
+                            (reason, order["order_id"]),
+                        )
+                        rejected.append({"order_id": str(order["order_id"]), "reason": reason})
+                        continue
+
+                    position_id = str(uuid4())
+                    open_risk = Decimal(sizing["estimated_loss_at_stop"])
+                    connection.execute(
+                        """
+                        UPDATE paper_accounts SET available_cash = available_cash - %s
+                        WHERE account_id = %s
+                        """,
+                        (debit, account_id),
+                    )
+                    account["available_cash"] -= debit
+                    connection.execute(
+                        """
+                        UPDATE paper_orders SET status = 'FILLED', fill_timestamp = %s, fill_price = %s
+                        WHERE order_id = %s
+                        """,
+                        (candle.timestamp, entry_price, order["order_id"]),
+                    )
+                    connection.execute(
+                        """
+                        INSERT INTO paper_positions (
+                            position_id, account_id, contract_id, entry_order_id,
+                            lots, quantity, entry_price, stop_loss_price, target_price,
+                            open_risk, entry_cost, opened_at, status
+                        ) VALUES (%s::uuid, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, 'OPEN')
+                        """,
+                        (position_id, account_id, candle.instrument_id, order["order_id"],
+                         order["lots"], quantity, entry_price, order["stop_loss_price"],
+                         order["target_price"], open_risk, entry_cost, candle.timestamp),
+                    )
+                    connection.execute(
+                        """
+                        INSERT INTO paper_trades (
+                            trade_id, account_id, order_id, position_id, contract_id,
+                            side, lots, quantity, fill_price, costs, traded_at
+                        ) VALUES (%s::uuid, %s, %s, %s::uuid, %s, 'BUY', %s, %s, %s, %s, %s)
+                        """,
+                        (str(uuid4()), account_id, order["order_id"], position_id,
+                         candle.instrument_id, order["lots"], quantity, entry_price,
+                         entry_cost, candle.timestamp),
+                    )
+                    filled.append(str(order["order_id"]))
+                    just_opened.add(position_id)
+                else:
+                    position = connection.execute(
+                        """
+                        SELECT * FROM paper_positions
+                        WHERE position_id = %s::uuid AND account_id = %s AND status = 'OPEN'
+                        FOR UPDATE
+                        """,
+                        (str(order["position_id"]), account_id),
+                    ).fetchone()
+                    if not position:
+                        connection.execute(
+                            "UPDATE paper_orders SET status = 'REJECTED', rejection_reason = 'POSITION_NOT_OPEN' WHERE order_id = %s",
+                            (order["order_id"],),
+                        )
+                        rejected.append({"order_id": str(order["order_id"]), "reason": "POSITION_NOT_OPEN"})
+                        continue
+                    self._close_position(connection, account, position, order, candle.timestamp,
+                                          candle.open, "MANUAL_EXIT", cost_model)
+                    filled.append(str(order["order_id"]))
+
+            # Apply protective levels only to positions that existed before this bar.
+            positions = connection.execute(
+                "SELECT * FROM paper_positions WHERE account_id = %s AND contract_id = %s AND status = 'OPEN' FOR UPDATE",
+                (account_id, candle.instrument_id),
+            ).fetchall()
+            for position in positions:
+                if str(position["position_id"]) in just_opened:
+                    continue
+                stop_hit = candle.low <= position["stop_loss_price"]
+                target_hit = candle.high >= position["target_price"]
+                if not stop_hit and not target_hit:
+                    continue
+                if stop_hit:
+                    raw_exit = candle.open if candle.open < position["stop_loss_price"] else position["stop_loss_price"]
+                    reason = "STOP_LOSS"
+                else:
+                    raw_exit = candle.open if candle.open > position["target_price"] else position["target_price"]
+                    reason = "TAKE_PROFIT"
+                synthetic_order_id = str(uuid4())
+                connection.execute(
+                    """
+                    INSERT INTO paper_orders (
+                        order_id, account_id, client_order_id, contract_id, position_id,
+                        side, lots, quantity, status, requested_at
+                    ) VALUES (%s::uuid, %s, %s, %s, %s::uuid, 'SELL', %s, %s, 'PENDING', %s)
+                    """,
+                    (synthetic_order_id, account_id, f"AUTO-{synthetic_order_id}",
+                     candle.instrument_id, str(position["position_id"]),
+                     position["lots"], position["quantity"], candle.timestamp),
+                )
+                synthetic_order = {"order_id": synthetic_order_id}
+                self._close_position(connection, account, position, synthetic_order,
+                                     candle.timestamp, raw_exit, reason, cost_model)
+                auto_exits.append(synthetic_order_id)
+
+        return {"filled_order_ids": filled, "rejected_orders": rejected, "automatic_exit_order_ids": auto_exits}
+
+    @staticmethod
+    def _close_position(connection, account: dict, position: dict, order: dict,
+                        timestamp: datetime, raw_price: Decimal, reason: str, cost_model: dict) -> None:
+        exit_price = _fill_price(raw_price, "SELL", account["slippage_bps"])
+        exit_cost = _order_costs(exit_price, position["quantity"], "SELL", type("Costs", (), cost_model)())
+        gross = (exit_price - position["entry_price"]) * position["quantity"]
+        net = gross - position["entry_cost"] - exit_cost
+        proceeds = exit_price * position["quantity"] - exit_cost
+        connection.execute(
+            "UPDATE paper_accounts SET available_cash = available_cash + %s WHERE account_id = %s",
+            (proceeds, position["account_id"]),
+        )
+        connection.execute(
+            """
+            UPDATE paper_positions SET status = 'CLOSED', exit_price = %s,
+                closed_at = %s, realized_pnl = %s, open_risk = 0
+            WHERE position_id = %s::uuid
+            """,
+            (exit_price, timestamp, net, str(position["position_id"])),
+        )
+        connection.execute(
+            "UPDATE paper_orders SET status = 'FILLED', fill_timestamp = %s, fill_price = %s WHERE order_id = %s::uuid",
+            (timestamp, exit_price, str(order["order_id"])),
+        )
+        connection.execute(
+            """
+            INSERT INTO paper_trades (
+                trade_id, account_id, order_id, position_id, contract_id,
+                side, lots, quantity, fill_price, costs, realized_pnl, traded_at
+            ) VALUES (%s::uuid, %s, %s::uuid, %s::uuid, %s, 'SELL', %s, %s, %s, %s, %s, %s)
+            """,
+            (str(uuid4()), position["account_id"], str(order["order_id"]),
+             str(position["position_id"]), position["contract_id"],
+             position["lots"], position["quantity"], exit_price, exit_cost, net, timestamp),
+        )
+
+    def list_orders(self, account_id: str) -> list[dict]:
+        with psycopg.connect(self.database_url, row_factory=dict_row) as connection:
+            rows = connection.execute(
+                "SELECT * FROM paper_orders WHERE account_id = %s ORDER BY requested_at DESC",
+                (account_id,),
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def list_positions(self, account_id: str, open_only: bool = True) -> list[dict]:
+        query = "SELECT * FROM paper_positions WHERE account_id = %s"
+        if open_only:
+            query += " AND status = 'OPEN'"
+        query += " ORDER BY opened_at DESC"
+        with psycopg.connect(self.database_url, row_factory=dict_row) as connection:
+            rows = connection.execute(query, (account_id,)).fetchall()
+        return [dict(row) for row in rows]
+
+    def account_summary(self, account_id: str) -> dict:
+        with psycopg.connect(self.database_url, row_factory=dict_row) as connection:
+            account = connection.execute(
+                "SELECT account_id, starting_capital, available_cash FROM paper_accounts WHERE account_id = %s",
+                (account_id,),
+            ).fetchone()
+            if not account:
+                raise ValueError("Unknown paper account")
+            pnl = connection.execute(
+                """
+                SELECT COALESCE(SUM(realized_pnl), 0) AS realized_pnl_today
+                FROM paper_trades
+                WHERE account_id = %s AND realized_pnl IS NOT NULL
+                  AND (traded_at AT TIME ZONE 'Asia/Kolkata')::date =
+                      (NOW() AT TIME ZONE 'Asia/Kolkata')::date
+                """,
+                (account_id,),
+            ).fetchone()["realized_pnl_today"]
+            open_data = connection.execute(
+                """
+                SELECT COUNT(*) AS positions, COALESCE(SUM(open_risk), 0) AS open_risk
+                FROM paper_positions WHERE account_id = %s AND status = 'OPEN'
+                """,
+                (account_id,),
+            ).fetchone()
+            total_orders = connection.execute(
+                "SELECT COUNT(*) AS total FROM paper_orders WHERE account_id = %s",
+                (account_id,),
+            ).fetchone()["total"]
+        return {
+            "account_id": account["account_id"],
+            "starting_capital": str(account["starting_capital"]),
+            "available_cash": str(account["available_cash"]),
+            "realized_pnl_today": str(pnl),
+            "open_risk": str(open_data["open_risk"]),
+            "open_positions": open_data["positions"],
+            "total_orders": total_orders,
+        }
