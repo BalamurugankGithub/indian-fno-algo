@@ -36,3 +36,18 @@ See [docs/development/local-setup.md](docs/development/local-setup.md). Copy `.e
 
 ## Disclaimer
 This software is for development, research, backtesting, and paper-trading purposes. It does not guarantee profits or provide investment advice. Validate data quality, assumptions, risk controls, and broker/exchange requirements before any real-money use.
+
+
+## Historical market-data CSV validation
+
+The Python quant engine now exposes a validation-only endpoint for canonical
+candle CSV files:
+
+`POST /api/v1/market-data/import/validate` with `Content-Type: text/csv`.
+See [the CSV ingestion guide](docs/architecture/csv-market-data-ingestion.md)
+and the synthetic sample at
+`apps/trading-engine/samples/market-data/nifty-5m-simulated.csv`.
+
+This endpoint validates and previews data only. PostgreSQL persistence and
+backtesting integration are subsequent steps; live order execution is not
+implemented.
