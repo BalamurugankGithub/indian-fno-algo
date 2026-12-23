@@ -1,0 +1,28 @@
+from fastapi.testclient import TestClient
+
+from app.main import app
+
+client = TestClient(app)
+
+
+def test_paper_account_endpoint_returns_service_unavailable_without_database(monkeypatch):
+    def fail(*args, **kwargs):
+        raise RuntimeError("DATABASE_URL is not configured")
+    monkeypatch.setattr("app.main.PaperTradingRepository", fail)
+    response = client.post("/api/v1/paper/accounts", json={
+        "account_id": "paper-api-test",
+        "starting_capital": "100000"
+    })
+    assert response.status_code == 503
+
+
+def test_paper_entry_endpoint_rejects_invalid_order_levels():
+    response = client.post("/api/v1/paper/orders/entry", json={
+        "account_id": "paper-api-test",
+        "client_order_id": "entry-1",
+        "contract_id": "NSE:NIFTY:TEST:CE",
+        "lots": 1,
+        "stop_loss_price": "120",
+        "target_price": "100"
+    })
+    assert response.status_code == 422
