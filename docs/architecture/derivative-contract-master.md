@@ -1,0 +1,36 @@
+# Derivative contract master
+
+The initial enabled underlyings are NIFTY and BANKNIFTY on NSE. SENSEX remains
+disabled until its universe configuration is deliberately changed. Contract
+rows are supplied by an authorized exchange or market-data provider; the
+application does not invent expiry dates, trading symbols, strike grids, lot
+sizes or tick sizes.
+
+## Canonical CSV
+
+The contract-master upload uses these exact columns:
+
+`instrument_id,exchange,segment,instrument_type,trading_symbol,underlying_symbol,expiry_date,strike_price,option_type,lot_size,tick_size,is_active`
+
+- `instrument_id` is a stable internal canonical identifier and must be unique.
+- Derivative rows use `segment=DERIVATIVES` and `instrument_type=FUTURE|OPTION`.
+- Options require expiry, positive strike and CE/PE; futures require expiry.
+- All derivatives require positive lot size and tick size.
+- Underlying must be enabled and its exchange must match universe configuration.
+- Only active rows may be imported. Deactivation/expiry lifecycle is managed separately.
+- The contract master must be refreshed from an authorized source; retain source,
+  retrieval timestamp and source-file checksum in the operational ingestion record.
+
+## API
+
+`POST /api/v1/contracts/import/validate` validates a CSV without database writes.
+`POST /api/v1/contracts/import` validates the complete file and upserts it in
+one PostgreSQL transaction.
+`GET /api/v1/contracts` filters registered active contracts by underlying,
+expiry, instrument type and option type. Exact canonical instrument IDs are
+returned; the platform never guesses a missing contract.
+
+Synthetic contract fixtures in automated tests are not market data and must
+not be used for trading or performance claims. Contract candles can be imported
+through the existing canonical candle CSV endpoint only after their contracts
+are registered. Live order execution remains disabled.
