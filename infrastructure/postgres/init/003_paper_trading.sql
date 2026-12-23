@@ -77,3 +77,12 @@ CREATE TABLE IF NOT EXISTS paper_trades (
     traded_at TIMESTAMPTZ NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_paper_trades_account_time ON paper_trades (account_id, traded_at DESC);
+
+-- Per-account candle watermark prevents duplicate and out-of-order processing.
+CREATE TABLE IF NOT EXISTS paper_market_watermarks (
+    account_id VARCHAR(64) NOT NULL REFERENCES paper_accounts(account_id),
+    contract_id VARCHAR(100) NOT NULL REFERENCES instruments(instrument_id),
+    interval VARCHAR(5) NOT NULL CHECK (interval IN ('1m', '3m', '5m', '15m', '30m', '1h', '1d')),
+    last_candle_time TIMESTAMPTZ NOT NULL,
+    PRIMARY KEY (account_id, contract_id, interval)
+);
