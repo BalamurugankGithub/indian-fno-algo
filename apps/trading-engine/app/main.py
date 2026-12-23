@@ -211,8 +211,10 @@ def get_market_data_candles(
 @app.post("/api/v1/backtests/run")
 def run_backtest(request: BacktestRequest) -> dict:
     """Run a historical simulation over candles persisted in PostgreSQL."""
-    if request.instrument_id not in _allowed_instrument_ids():
-        raise HTTPException(status_code=404, detail="Unknown or disabled instrument_id")
+    # Contract-level sizing and derivative-specific backtest semantics are not
+    # implemented yet; keep this first simulator restricted to index candles.
+    if request.instrument_id not in _enabled_index_ids():
+        raise HTTPException(status_code=404, detail="Backtesting currently supports enabled index instruments only")
     try:
         repository = PostgresCandleRepository()
         candles = repository.get_candles(
