@@ -53,6 +53,20 @@ class MarketDataControllerTest {
 
 
     @Test
+    void positionSizingEndpointForwardsJsonRequest() throws Exception {
+        when(tradingEngine.calculatePositionSize(anyString()))
+                .thenReturn(ResponseEntity.ok()
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .body("{\"allowed\":true,\"lots\":2}"));
+
+        mvc.perform(post("/api/v1/risk/position-size")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"direction\":\"BUY\"}"))
+                .andExpect(status().isOk())
+                .andExpect(content().json("{\"allowed\":true,\"lots\":2}"));
+    }
+
+    @Test
     void backtestEndpointForwardsJsonRequest() throws Exception {
         when(tradingEngine.runBacktest(anyString()))
                 .thenReturn(ResponseEntity.ok()
