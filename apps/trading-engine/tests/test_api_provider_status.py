@@ -15,7 +15,9 @@ def test_provider_status_does_not_expose_credentials(monkeypatch):
     body = response.json()
     dhan = next(item for item in body["providers"] if item["provider_id"] == "DHAN")
     assert dhan["readiness"] == "READY_FOR_CONNECTION"
-    assert dhan["can_connect"] is True
+    assert dhan["credentials_ready"] is True
+    assert dhan["credentials_ready"] is False
+    assert dhan["can_connect"] is False
     assert dhan["live_connection_implemented"] is False
     assert "private-token" not in response.text
     assert "private-client" not in response.text
