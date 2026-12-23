@@ -1,0 +1,97 @@
+from datetime import datetime
+from decimal import Decimal
+from enum import Enum
+
+from pydantic import BaseModel, Field, model_validator
+
+from app.contracts.market_data import Candle, CandleInterval
+
+
+class PaperOrderSide(str, Enum):
+    BUY = "BUY"
+    SELL = "SELL"
+
+
+class PaperOrderStatus(str, Enum):
+    PENDING = "PENDING"
+    FILLED = "FILLED"
+    REJECTED = "REJECTED"
+    CANCELLED = "CANCELLED"
+
+
+class PaperAccountCreate(BaseModel):
+    account_id: str = Field(min_length=1, max_length=64)
+    starting_capital: Decimal = Field(gt=0)
+    risk_percent: Decimal = Field(default=Decimal("1"), gt=0, le=Decimal("5"))
+    max_daily_loss_percent: Decimal = Field(default=Decimal("3"), gt=0, le=Decimal("10"))
+    max_total_open_risk_percent: Decimal = Field(default=Decimal("3"), gt=0, le=Decimal("10"))
+    max_capital_usage_percent: Decimal = Field(default=Decimal("50"), gt=0, le=Decimal("100"))
+    brokerage_per_order: Decimal = Field(default=Decimal("20"), ge=0)
+    exchange_transaction_rate: Decimal = Field(default=Decimal("0"), ge=0)
+    sebi_turnover_rate: Decimal = Field(default=Decimal("0"), ge=0)
+    stt_sell_rate: Decimal = Field(default=Decimal("0"), ge=0)
+    stamp_buy_rate: Decimal = Field(default=Decimal("0"), ge=0)
+    gst_rate: Decimal = Field(default=Decimal("0"), ge=0)
+    slippage_bps: Decimal = Field(default=Decimal("5"), ge=0, le=1000)
+
+
+class PaperEntryOrderRequest(BaseModel):
+    account_id: str = Field(min_length=1, max_length=64)
+    client_order_id: str = Field(min_length=1, max_length=100)
+    contract_id: str = Field(min_length=1, max_length=100)
+    lots: int = Field(ge=1, le=1000)
+    stop_loss_price: Decimal = Field(gt=0)
+    target_price: Decimal = Field(gt=0)
+
+    @model_validator(mode="after")
+    def validate_levels(self):
+        if self.stop_loss_price >= self.target_price:
+            raise ValueError("Long-option stop_loss_price must be below target_price")
+        return self
+
+
+class PaperExitOrderRequest(BaseModel):
+    account_id: str = Field(min_length=1, max_length=64)
+    client_order_id: str = Field(min_length=1, max_length=100)
+    position_id: str = Field(min_length=1, max_length=64)
+
+
+class PaperCandleProcessRequest(BaseModel):
+    candle: Candle
+
+
+class PaperOrderView(BaseModel):
+    order_id: str
+    account_id: str
+    client_order_id: str
+    contract_id: str
+    side: PaperOrderSide
+    lots: int
+    quantity: int
+    status: PaperOrderStatus
+    rejection_reason: str | None = None
+    fill_timestamp: datetime | None = None
+    fill_price: Decimal | None = None
+
+
+class PaperPositionView(BaseModel):
+    position_id: str
+    account_id: str
+    contract_id: str
+    lots: int
+    quantity: int
+    entry_price: Decimal
+    stop_loss_price: Decimal
+    target_price: Decimal
+    open_risk: Decimal
+    opened_at: datetime
+
+
+class PaperAccountView(BaseModel):
+    account_id: str
+    starting_capital: Decimal
+    available_cash: Decimal
+    realized_pnl_today: Decimal
+    open_risk: Decimal
+    open_positions: int
+    total_orders: int
