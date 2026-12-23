@@ -131,6 +131,11 @@ public class MarketDataController {
         return forward(tradingEngine.getPaperPositions(accountId, openOnly));
     }
 
+    @GetMapping("/providers/status")
+    public ResponseEntity<String> providerStatus() {
+        return forward(tradingEngine.getProviderStatus());
+    }
+
     @GetMapping("/universe/underlyings")
     public ResponseEntity<String> underlyings() {
         return forward(tradingEngine.getUnderlyings());
