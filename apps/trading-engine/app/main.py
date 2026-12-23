@@ -7,6 +7,8 @@ from starlette.concurrency import run_in_threadpool
 
 from app.contracts.market_data import CandleInterval
 from app.contracts.backtesting import BacktestRequest
+from app.contracts.risk import PositionSizingRequest
+from app.risk.position_sizing import calculate_position_size
 from app.backtesting.engine import run_ema_crossover_backtest
 from app.contracts.indicators import IndicatorCalculationRequest
 from app.indicators.technical import calculate_technical_indicators
@@ -214,6 +216,15 @@ def get_market_data_candles(
         "count": len(candles),
         "candles": [candle.model_dump(mode="json") for candle in candles],
     }
+
+
+@app.post("/api/v1/risk/position-size")
+def calculate_fno_position_size(request: PositionSizingRequest) -> dict:
+    """Calculate a conservative whole-lot size; this endpoint never places orders."""
+    try:
+        return calculate_position_size(request)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
 @app.post("/api/v1/backtests/run")
