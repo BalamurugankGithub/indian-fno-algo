@@ -64,6 +64,12 @@ def parse_contract_master_csv(content: str) -> ContractMasterReport:
             if exchange.value != enabled[underlying]:
                 raise ValueError(f"Exchange {exchange.value} does not match configured underlying exchange {enabled[underlying]}")
             expiry_raw = (row.get("expiry_date") or "").strip()
+            tick_size_raw = (row.get("tick_size") or "").strip()
+            if not tick_size_raw:
+                raise ValueError("tick_size is required")
+            option_type_raw = (row.get("option_type") or "").strip().upper()
+            strike_raw = (row.get("strike_price") or "").strip()
+            lot_size_raw = (row.get("lot_size") or "").strip()
             contract = Instrument(
                 instrument_id=(row.get("instrument_id") or "").strip(),
                 exchange=exchange,
@@ -72,10 +78,10 @@ def parse_contract_master_csv(content: str) -> ContractMasterReport:
                 trading_symbol=(row.get("trading_symbol") or "").strip().upper(),
                 underlying_symbol=underlying,
                 expiry_date=date.fromisoformat(expiry_raw) if expiry_raw else None,
-                strike_price=Decimal(row["strike_price"]) if row.get("strike_price", "").strip() else None,
-                option_type=OptionType(row["option_type"].strip().upper()) if row.get("option_type", "").strip() else None,
-                lot_size=int(row["lot_size"]) if row.get("lot_size", "").strip() else None,
-                tick_size=Decimal(row["tick_size"]),
+                strike_price=Decimal(strike_raw) if strike_raw else None,
+                option_type=OptionType(option_type_raw) if option_type_raw else None,
+                lot_size=int(lot_size_raw) if lot_size_raw else None,
+                tick_size=Decimal(tick_size_raw),
                 is_active=(row.get("is_active") or "").strip().lower() in {"true", "1", "yes"},
             )
             if contract.instrument_type not in {InstrumentType.FUTURE, InstrumentType.OPTION}:
@@ -88,7 +94,7 @@ def parse_contract_master_csv(content: str) -> ContractMasterReport:
                 raise ValueError(f"Duplicate instrument_id in file: {contract.instrument_id}")
             if not contract.is_active:
                 raise ValueError("Inactive contracts must not be imported; expired contracts should be deactivated separately")
-        except (ValueError, InvalidOperation, ValidationError) as exc:
+        except (ValueError, TypeError, KeyError, InvalidOperation, ValidationError) as exc:
             report.rejected_rows += 1
             if isinstance(exc, ValidationError):
                 message = "; ".join(error["msg"] for error in exc.errors())
