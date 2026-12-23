@@ -43,8 +43,9 @@ def _allowed_instrument_ids() -> set[str]:
     index_ids = _enabled_index_ids()
     try:
         return PostgresCandleRepository().get_active_instrument_ids(get_enabled_underlyings())
-    except RuntimeError:
+    except (RuntimeError, psycopg.Error):
         # Keep validation-only index CSV workflows usable without a database.
+        # Derivative IDs remain unavailable until their registry can be checked.
         return index_ids
 
 
@@ -160,10 +161,14 @@ def list_derivative_contracts(
     if option_type and instrument_type == "FUTURE":
         raise HTTPException(status_code=422, detail="option_type cannot be used with FUTURE")
     try:
-        contracts = PostgresCandleRepository().list_contracts(
-            underlying=underlying, expiry=expiry,
-            instrument_type=instrument_type, option_type=option_type,
-        )
+        repository = PostgresCandleRepository()
+        requested_underlyings = [underlying] if underlying else sorted(enabled)
+        contracts = []
+        for symbol in requested_underlyings:
+            contracts.extend(repository.list_contracts(
+                underlying=symbol, expiry=expiry,
+                instrument_type=instrument_type, option_type=option_type,
+            ))
     except RuntimeError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except psycopg.Error as exc:
