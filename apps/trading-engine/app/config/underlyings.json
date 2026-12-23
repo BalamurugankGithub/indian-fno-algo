@@ -1,0 +1,23 @@
+{
+  "schema_version": 1,
+  "underlyings": [
+    {
+      "symbol": "NIFTY",
+      "display_name": "NIFTY 50",
+      "exchange": "NSE",
+      "enabled": true
+    },
+    {
+      "symbol": "BANKNIFTY",
+      "display_name": "NIFTY BANK",
+      "exchange": "NSE",
+      "enabled": true
+    },
+    {
+      "symbol": "SENSEX",
+      "display_name": "S&P BSE SENSEX",
+      "exchange": "BSE",
+      "enabled": false
+    }
+  ]
+}
