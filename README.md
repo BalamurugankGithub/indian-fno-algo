@@ -80,7 +80,11 @@ capital-usage limits. Long options reserve premium; futures and short options
 require an externally sourced per-lot margin value. The calculation does not
 place orders and is not yet connected to broker account positions. See
 [the F&O risk management guide](docs/architecture/fno-risk-management.md).
-\n## Strategy signal generation
+\n## Paper trading
+
+A PostgreSQL-backed paper account, pending-order lifecycle, candle-driven simulated fills, risk checks, stop/target exits and persistent order/position/trade ledger are available through the `/api/v1/paper` endpoints. Initial scope is registered long-option contracts only; no live broker execution is exposed. See [paper trading](docs/architecture/paper-trading.md).
+
+## Strategy signal generation
 
 A versioned EMA-crossover signal endpoint is available at `POST /api/v1/strategies/ema-crossover/signals`. It emits close-confirmed ENTER_LONG, EXIT_LONG and HOLD signals with the next eligible candle timestamp. Signal generation is independent of order placement and does not submit trades. See [strategy signals](docs/architecture/strategy-signals.md).
 
