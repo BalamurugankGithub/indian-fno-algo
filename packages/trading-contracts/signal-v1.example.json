@@ -1,0 +1,13 @@
+{
+  "schemaVersion": "1.0",
+  "signalId": "example-signal-001",
+  "instrument": {"exchange": "NSE", "symbol": "NIFTY", "segment": "INDEX"},
+  "timeframe": "5m",
+  "side": "LONG",
+  "signalType": "RESEARCH_ONLY",
+  "entry": "22500.00",
+  "stopLoss": "22450.00",
+  "target": "22600.00",
+  "strategy": {"id": "example-strategy", "version": "0.1.0"},
+  "generatedAt": "2026-01-01T09:30:00+05:30"
+}
