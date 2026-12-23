@@ -55,6 +55,8 @@ def parse_contract_master_csv(content: str) -> ContractMasterReport:
     for row_number, row in enumerate(reader, start=2):
         report.total_rows += 1
         try:
+            if None in row:
+                raise ValueError("Row contains more values than the CSV header")
             underlying = (row.get("underlying_symbol") or "").strip().upper()
             if underlying not in enabled:
                 raise ValueError(f"Underlying {underlying or '(empty)'} is not enabled in the configured universe")
