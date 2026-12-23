@@ -70,6 +70,9 @@ def parse_contract_master_csv(content: str) -> ContractMasterReport:
             option_type_raw = (row.get("option_type") or "").strip().upper()
             strike_raw = (row.get("strike_price") or "").strip()
             lot_size_raw = (row.get("lot_size") or "").strip()
+            active_raw = (row.get("is_active") or "").strip().lower()
+            if active_raw not in {"true", "false", "1", "0", "yes", "no"}:
+                raise ValueError("is_active must be an explicit true/false value")
             contract = Instrument(
                 instrument_id=(row.get("instrument_id") or "").strip(),
                 exchange=exchange,
@@ -82,7 +85,7 @@ def parse_contract_master_csv(content: str) -> ContractMasterReport:
                 option_type=OptionType(option_type_raw) if option_type_raw else None,
                 lot_size=int(lot_size_raw) if lot_size_raw else None,
                 tick_size=Decimal(tick_size_raw),
-                is_active=(row.get("is_active") or "").strip().lower() in {"true", "1", "yes"},
+                is_active=active_raw in {"true", "1", "yes"},
             )
             if contract.instrument_type not in {InstrumentType.FUTURE, InstrumentType.OPTION}:
                 raise ValueError("Contract master accepts only FUTURE and OPTION instruments")
