@@ -7,6 +7,22 @@ on:
 jobs:
   python:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: indian_fno
+          POSTGRES_USER: algo
+          POSTGRES_PASSWORD: test_password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U algo -d indian_fno"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      DATABASE_URL: postgresql://algo:test_password@localhost:5432/indian_fno
     defaults:
       run:
         working-directory: apps/trading-engine
@@ -16,6 +32,7 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install -r requirements.txt
+      - run: psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f ../../infrastructure/postgres/init/002_market_data.sql
       - run: pytest
   frontend:
     runs-on: ubuntu-latest
