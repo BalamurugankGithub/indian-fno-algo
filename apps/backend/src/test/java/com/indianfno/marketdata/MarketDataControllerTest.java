@@ -52,6 +52,20 @@ class MarketDataControllerTest {
     }
 
     @Test
+    void marketDataReplayEndpointForwardsJsonRequest() throws Exception {
+        when(tradingEngine.replayPaperMarketData(anyString()))
+                .thenReturn(ResponseEntity.ok()
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .body("{\\"status\\":\\"REPLAYED\\",\\"execution_mode\\":\\"PAPER_ONLY\\"}"));
+
+        mvc.perform(post("/api/v1/market-data/replay/paper")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\\"account_id\\":\\"paper-1\\",\\"instrument_id\\":\\"NSE:NIFTY:INDEX\\"}"))
+                .andExpect(status().isOk())
+                .andExpect(content().json("{\\"status\\":\\"REPLAYED\\",\\"execution_mode\\":\\"PAPER_ONLY\\"}"));
+    }
+
+    @Test
     void paperCandleProcessingForwardsJsonRequest() throws Exception {
         when(tradingEngine.processPaperCandle(anyString()))
                 .thenReturn(ResponseEntity.ok()
