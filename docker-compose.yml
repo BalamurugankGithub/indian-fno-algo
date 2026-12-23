@@ -22,6 +22,10 @@ services:
     container_name: indian-fno-engine
     environment:
       DATABASE_URL: postgresql://${POSTGRES_USER:-algo}:${POSTGRES_PASSWORD:-change_me_locally}@postgres:5432/${POSTGRES_DB:-indian_fno}
+      DHAN_MARKET_DATA_ENABLED: ${DHAN_MARKET_DATA_ENABLED:-false}
+      DHAN_DATA_API_SUBSCRIBED: ${DHAN_DATA_API_SUBSCRIBED:-false}
+      DHAN_CLIENT_ID: ${DHAN_CLIENT_ID:-}
+      DHAN_ACCESS_TOKEN: ${DHAN_ACCESS_TOKEN:-}
     ports:
       - "${ENGINE_PORT:-8000}:8000"
     depends_on:
