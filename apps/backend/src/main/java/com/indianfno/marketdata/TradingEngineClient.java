@@ -146,6 +146,10 @@ public class TradingEngineClient {
                 .build(accountId)));
     }
 
+    public ResponseEntity<String> getProviderStatus() {
+        return execute(client.get().uri("/api/v1/providers/status"));
+    }
+
     public ResponseEntity<String> getUnderlyings() {
         return execute(client.get().uri("/api/v1/universe/underlyings"));
     }
