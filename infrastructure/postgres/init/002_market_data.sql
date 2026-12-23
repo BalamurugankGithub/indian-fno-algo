@@ -1,7 +1,7 @@
 -- Canonical, provider-neutral market-data storage foundation.
 CREATE TABLE IF NOT EXISTS instruments (
     instrument_id VARCHAR(100) PRIMARY KEY,
-    exchange VARCHAR(10) NOT NULL,
+    exchange VARCHAR(10) NOT NULL CHECK (exchange IN ('NSE', 'BSE')),
     segment VARCHAR(20) NOT NULL CHECK (segment IN ('EQUITY', 'DERIVATIVES')),
     instrument_type VARCHAR(20) NOT NULL CHECK (instrument_type IN ('INDEX', 'EQUITY', 'FUTURE', 'OPTION')),
     trading_symbol VARCHAR(100) NOT NULL,
