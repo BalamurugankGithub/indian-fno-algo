@@ -1,11 +1,17 @@
-from fastapi import FastAPI, HTTPException, Request
+from datetime import datetime
 
+import psycopg
+from fastapi import FastAPI, HTTPException, Query, Request
+from starlette.concurrency import run_in_threadpool
+
+from app.contracts.market_data import CandleInterval
 from app.ingestion.csv_candles import parse_candle_csv
+from app.storage.postgres_candles import PostgresCandleRepository
 from app.universe import get_enabled_underlyings, load_universe
 
 app = FastAPI(
     title="Indian F&O Quant Engine",
-    version="0.3.0",
+    version="0.4.0",
     description="Quantitative calculations and backtesting API. No live order execution.",
 )
 
@@ -24,6 +30,13 @@ def list_underlyings() -> dict:
     }
 
 
+def _allowed_instrument_ids() -> set[str]:
+    return {
+        f"{item.exchange}:{item.symbol}:INDEX"
+        for item in get_enabled_underlyings()
+    }
+
+
 @app.post("/api/v1/market-data/import/validate")
 async def validate_market_data_csv(request: Request) -> dict:
     """Validate a canonical candle CSV upload without persisting or trading."""
@@ -36,11 +49,90 @@ async def validate_market_data_csv(request: Request) -> dict:
     except UnicodeDecodeError as exc:
         raise HTTPException(status_code=400, detail="CSV must be UTF-8 encoded") from exc
 
-    universe = load_universe()
-    allowed_ids = {
-        f"{item.exchange}:{item.symbol}:INDEX"
-        for item in universe.underlyings
-        if item.enabled
+    return parse_candle_csv(csv_content, _allowed_instrument_ids()).model_dump(mode="json")
+
+
+@app.post("/api/v1/market-data/import")
+async def import_market_data_csv(request: Request) -> dict:
+    """Validate and persist a complete CSV file as one database transaction."""
+    content_type = request.headers.get("content-type", "").split(";", 1)[0].strip().lower()
+    if content_type not in {"text/csv", "text/plain", "application/csv"}:
+        raise HTTPException(status_code=415, detail="Send the CSV body with Content-Type: text/csv")
+
+    try:
+        csv_content = (await request.body()).decode("utf-8-sig")
+    except UnicodeDecodeError as exc:
+        raise HTTPException(status_code=400, detail="CSV must be UTF-8 encoded") from exc
+
+    enabled_underlyings = get_enabled_underlyings()
+    report = parse_candle_csv(
+        csv_content,
+        {f"{item.exchange}:{item.symbol}:INDEX" for item in enabled_underlyings},
+    )
+    if report.errors:
+        raise HTTPException(
+            status_code=422,
+            detail={
+                "message": "Import rejected; fix all CSV validation errors and retry",
+                "validation": report.model_dump(mode="json"),
+            },
+        )
+    if not report.candles:
+        raise HTTPException(status_code=422, detail="CSV contains no candle rows")
+
+    try:
+        result = await run_in_threadpool(
+            PostgresCandleRepository().save_candles,
+            report.candles,
+            enabled_underlyings,
+        )
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except psycopg.Error as exc:
+        raise HTTPException(status_code=503, detail="Market-data database operation failed; transaction rolled back") from exc
+
+    return {
+        "status": "IMPORTED",
+        "total_rows": report.total_rows,
+        "accepted_rows": report.accepted_rows,
+        "inserted_rows": result["inserted_rows"],
+        "skipped_existing_rows": result["skipped_existing_rows"],
+        "warnings": [warning.model_dump(mode="json") for warning in report.warnings],
     }
-    report = parse_candle_csv(csv_content, allowed_ids)
-    return report.model_dump(mode="json")
+
+
+@app.get("/api/v1/market-data/candles")
+def get_market_data_candles(
+    instrument_id: str,
+    interval: CandleInterval,
+    start: datetime,
+    end: datetime,
+    limit: int = Query(default=50000, ge=1, le=50000),
+) -> dict:
+    """Read candles in [start, end), sorted oldest first."""
+    if instrument_id not in _allowed_instrument_ids():
+        raise HTTPException(status_code=404, detail="Unknown or disabled instrument_id")
+    if start.tzinfo is None or start.utcoffset() is None or end.tzinfo is None or end.utcoffset() is None:
+        raise HTTPException(status_code=422, detail="start and end must include timezone offsets")
+    if start >= end:
+        raise HTTPException(status_code=422, detail="start must be earlier than end")
+
+    try:
+        candles = PostgresCandleRepository().get_candles(
+            instrument_id=instrument_id,
+            interval=interval.value,
+            start=start,
+            end=end,
+            limit=limit,
+        )
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except psycopg.Error as exc:
+        raise HTTPException(status_code=503, detail="Market-data database query failed") from exc
+
+    return {
+        "instrument_id": instrument_id,
+        "interval": interval.value,
+        "count": len(candles),
+        "candles": [candle.model_dump(mode="json") for candle in candles],
+    }
