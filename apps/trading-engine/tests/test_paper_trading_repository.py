@@ -21,6 +21,10 @@ ACCOUNT_ID = "paper-test-account"
 def repository():
     repo = PaperTradingRepository(DATABASE_URL)
     with psycopg.connect(DATABASE_URL) as connection:
+        connection.execute("DELETE FROM paper_trades WHERE account_id = %s", (ACCOUNT_ID,))
+        connection.execute("DELETE FROM paper_positions WHERE account_id = %s", (ACCOUNT_ID,))
+        connection.execute("DELETE FROM paper_orders WHERE account_id = %s", (ACCOUNT_ID,))
+        connection.execute("DELETE FROM paper_market_watermarks WHERE account_id = %s", (ACCOUNT_ID,))
         connection.execute("DELETE FROM paper_accounts WHERE account_id = %s", (ACCOUNT_ID,))
         connection.execute("DELETE FROM instruments WHERE instrument_id = %s", (CONTRACT_ID,))
         connection.execute(
@@ -42,6 +46,10 @@ def repository():
     ))
     yield repo
     with psycopg.connect(DATABASE_URL) as connection:
+        connection.execute("DELETE FROM paper_trades WHERE account_id = %s", (ACCOUNT_ID,))
+        connection.execute("DELETE FROM paper_positions WHERE account_id = %s", (ACCOUNT_ID,))
+        connection.execute("DELETE FROM paper_orders WHERE account_id = %s", (ACCOUNT_ID,))
+        connection.execute("DELETE FROM paper_market_watermarks WHERE account_id = %s", (ACCOUNT_ID,))
         connection.execute("DELETE FROM paper_accounts WHERE account_id = %s", (ACCOUNT_ID,))
         connection.execute("DELETE FROM instruments WHERE instrument_id = %s", (CONTRACT_ID,))
 
