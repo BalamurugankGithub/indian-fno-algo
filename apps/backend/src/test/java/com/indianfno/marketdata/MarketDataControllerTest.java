@@ -38,6 +38,20 @@ class MarketDataControllerTest {
     }
 
     @Test
+    void indicatorEndpointForwardsJsonRequest() throws Exception {
+        when(tradingEngine.calculateIndicators(anyString()))
+                .thenReturn(ResponseEntity.ok()
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .body("{\\"count\\":1,\\"candles\\":[]}"));
+
+        mvc.perform(post("/api/v1/indicators/calculate")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\\"instrument_id\\":\\"NSE:NIFTY:INDEX\\"}"))
+                .andExpect(status().isOk())
+                .andExpect(content().json("{\\"count\\":1,\\"candles\\":[]}"));
+    }
+
+    @Test
     void importEndpointPreservesTradingEngineErrorStatus() throws Exception {
         when(tradingEngine.importCsv(anyString()))
                 .thenReturn(ResponseEntity.unprocessableEntity()
