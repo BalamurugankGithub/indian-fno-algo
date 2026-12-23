@@ -104,6 +104,11 @@ public class MarketDataController {
         return forward(tradingEngine.submitPaperExit(requestJson));
     }
 
+    @PostMapping(value = "/market-data/replay/paper", consumes = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<String> replayPaperMarketData(@RequestBody String requestJson) {
+        return forward(tradingEngine.replayPaperMarketData(requestJson));
+    }
+
     @PostMapping(value = "/paper/market-data/process", consumes = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<String> processPaperCandle(@RequestBody String requestJson) {
         return forward(tradingEngine.processPaperCandle(requestJson));
