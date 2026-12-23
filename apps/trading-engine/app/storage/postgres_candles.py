@@ -82,7 +82,7 @@ class PostgresCandleRepository:
             clauses.append("underlying_symbol = %s")
             params.append(underlying)
         if expiry:
-            clauses.append("expiry_date = %s")
+            clauses.append("expiry_date = %s::date")
             params.append(expiry)
         if instrument_type:
             clauses.append("instrument_type = %s")
