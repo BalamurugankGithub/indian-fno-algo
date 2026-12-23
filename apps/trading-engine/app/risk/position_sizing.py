@@ -21,7 +21,12 @@ def calculate_position_size(request: PositionSizingRequest) -> dict:
     """
     lot_size = request.contract.lot_size
     assert lot_size is not None
-    risk_budget = request.available_capital * request.risk_percent / HUNDRED
+    per_trade_budget = request.available_capital * request.risk_percent / HUNDRED
+    daily_loss_limit = request.available_capital * request.max_daily_loss_percent / HUNDRED
+    daily_remaining = max(ZERO, daily_loss_limit - request.daily_realized_loss)
+    aggregate_open_risk_limit = request.available_capital * request.max_total_open_risk_percent / HUNDRED
+    open_risk_remaining = max(ZERO, aggregate_open_risk_limit - request.current_open_risk)
+    risk_budget = min(per_trade_budget, daily_remaining, open_risk_remaining)
     capital_budget = request.available_capital * request.max_capital_usage_percent / HUNDRED
     price_risk_per_unit = (
         request.entry_price - request.stop_loss_price
@@ -49,7 +54,10 @@ def calculate_position_size(request: PositionSizingRequest) -> dict:
     return {
         "allowed": allowed,
         "reason": None if allowed else (
-            "RISK_BUDGET_TOO_SMALL" if risk_lots == 0 else "CAPITAL_LIMIT_TOO_SMALL"
+            "DAILY_LOSS_LIMIT_REACHED" if daily_remaining == ZERO
+            else "TOTAL_OPEN_RISK_LIMIT_REACHED" if open_risk_remaining == ZERO
+            else "RISK_BUDGET_TOO_SMALL" if risk_lots == 0
+            else "CAPITAL_LIMIT_TOO_SMALL"
         ),
         "contract_id": request.contract.instrument_id,
         "direction": request.direction.value,
@@ -57,6 +65,11 @@ def calculate_position_size(request: PositionSizingRequest) -> dict:
         "lots": allowed_lots,
         "quantity": allowed_lots * lot_size,
         "risk_budget": str(risk_budget),
+        "per_trade_risk_budget": str(per_trade_budget),
+        "daily_loss_limit": str(daily_loss_limit),
+        "daily_loss_remaining": str(daily_remaining),
+        "aggregate_open_risk_limit": str(aggregate_open_risk_limit),
+        "open_risk_remaining": str(open_risk_remaining),
         "capital_budget": str(capital_budget),
         "estimated_loss_at_stop": str(loss_per_lot * allowed_lots),
         "estimated_capital_required": str(capital_required_per_lot * allowed_lots),
