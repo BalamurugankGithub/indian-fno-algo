@@ -54,8 +54,12 @@ export default function StrategyPaperBridge({ accountId, onRefresh, positions, p
   const instrumentId = `NSE:${underlying}:INDEX`;
   const selectedSignal = useMemo(() => signalIndex === "" ? null : signals[Number(signalIndex)] ?? null, [signals, signalIndex]);
   const selectedContract = useMemo(() => contracts.find(c => c.instrument_id === contractId) ?? null, [contracts, contractId]);
-  const selectedExitSignal = useMemo(() => exitSignalIndex === "" ? null : exitSignals[Number(exitSignalIndex)] ?? null, [exitSignals, exitSignalIndex]);
   const selectedExitPosition = useMemo(() => positions.find(p => p.position_id === exitPositionId) ?? null, [positions, exitPositionId]);
+  const eligibleExitSignals = useMemo(() => selectedExitPosition
+    ? exitSignals.filter(signal => signal.earliest_execution_timestamp
+      && new Date(signal.earliest_execution_timestamp).getTime() > new Date(selectedExitPosition.opened_at).getTime())
+    : [], [exitSignals, selectedExitPosition]);
+  const selectedExitSignal = useMemo(() => exitSignalIndex === "" ? null : eligibleExitSignals[Number(exitSignalIndex)] ?? null, [eligibleExitSignals, exitSignalIndex]);
   const exitEligiblePositions = positions.filter(p => contracts.some(c => c.instrument_id === p.contract_id));
 
   useEffect(() => {
@@ -184,10 +188,11 @@ export default function StrategyPaperBridge({ accountId, onRefresh, positions, p
       <label>Target<input type="number" min="0.01" step="0.05" value={target} onChange={e => { setTarget(e.target.value); setPreview(null); }}/></label>
     </div>}
     {exitSignals.length > 0 && <div className="replay-grid strategy-exit-grid">
-      <label className="contract-select-label">Confirmed EXIT_LONG signal<select value={exitSignalIndex} onChange={e => setExitSignalIndex(e.target.value)}><option value="">Select exit signal</option>{exitSignals.map((s,i) => <option key={s.signal_timestamp} value={String(i)}>{new Date(s.signal_timestamp).toLocaleString("en-IN")} · eligible {new Date(s.earliest_execution_timestamp!).toLocaleString("en-IN")}</option>)}</select></label>
-      <label className="contract-select-label">Open paper position<select value={exitPositionId} onChange={e => setExitPositionId(e.target.value)}><option value="">Select position to exit</option>{exitEligiblePositions.map(p => <option key={p.position_id} value={p.position_id}>{p.contract_id} · {p.lots} lot(s) · opened {new Date(p.opened_at).toLocaleString("en-IN")}</option>)}</select></label>
+      <label className="contract-select-label">Confirmed EXIT_LONG signal<select value={exitSignalIndex} onChange={e => setExitSignalIndex(e.target.value)}><option value="">Select exit signal</option>{eligibleExitSignals.map((s,i) => <option key={s.signal_timestamp} value={String(i)}>{new Date(s.signal_timestamp).toLocaleString("en-IN")} · eligible {new Date(s.earliest_execution_timestamp!).toLocaleString("en-IN")}</option>)}</select></label>
+      <label className="contract-select-label">Open paper position<select value={exitPositionId} onChange={e => { setExitPositionId(e.target.value); setExitSignalIndex(""); }}><option value="">Select position to exit</option>{exitEligiblePositions.map(p => <option key={p.position_id} value={p.position_id}>{p.contract_id} · {p.lots} lot(s) · opened {new Date(p.opened_at).toLocaleString("en-IN")}</option>)}</select></label>
       <button className="refresh-button" disabled={busy || !selectedExitSignal || !selectedExitPosition || pendingExitContractIds.includes(selectedExitPosition.contract_id)} onClick={() => void queueStrategyExit()}>{busy ? "Processing…" : pendingExitContractIds.includes(selectedExitPosition?.contract_id ?? "") ? "Exit already pending" : "Approve & queue paper exit"}</button>
       {exitEligiblePositions.length === 0 && <p className="muted tiny">No open positions with an active registered contract are available for this underlying.</p>}
+      {selectedExitPosition && eligibleExitSignals.length === 0 && <p className="muted tiny">No confirmed exit signal occurs after this position was opened. Generate signals over a suitable later date range.</p>}
     </div>}
     {referencePrice && <p className="muted tiny">Option eligible-candle open: {money(referencePrice)} at {new Date(referenceTime).toLocaleString("en-IN")} (exact next-candle open; estimate only).</p>}
     {signals.length > 0 && <div className="replay-actions">
