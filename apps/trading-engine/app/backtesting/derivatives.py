@@ -15,8 +15,8 @@ def run_long_option_backtest(
     """Backtest long-option EMA crossovers using registered lot size and contract candles."""
     if contract.instrument_type != InstrumentType.OPTION:
         raise ValueError("Initial derivative backtesting supports OPTION contracts only")
-    if contract.segment.value != "DERIVATIVES" or not contract.is_active:
-        raise ValueError("Backtesting requires an active registered derivative contract")
+    if contract.segment.value != "DERIVATIVES":
+        raise ValueError("Backtesting requires a registered derivative contract")
     if contract.lot_size is None or contract.lot_size <= 0:
         raise ValueError("Registered contract must have a valid lot_size")
     if len(candles) < request.slow_period + 1:

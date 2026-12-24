@@ -96,3 +96,12 @@ def test_rejects_candles_for_a_different_contract():
     candles[0] = candles[0].model_copy(update={"instrument_id": "NSE:OTHER:OPTION"})
     with pytest.raises(ValueError, match="match the registered contract"):
         run_long_option_backtest(candles, option_contract(), request())
+
+
+def test_inactive_expired_option_contract_is_valid_for_historical_backtest():
+    contract = option_contract().model_copy(update={"is_active": False})
+    candles = candles_from_closes([10, 9, 8, 9, 11, 12, 11, 8, 7])
+    result = run_long_option_backtest(candles, contract, request())
+    assert result["contract"]["instrument_id"] == contract.instrument_id
+    assert result["strategy"]["quantity"] == 150
+    assert result["execution_assumptions"]["expiry"].startswith("no expiry settlement model")
