@@ -48,3 +48,21 @@ def test_market_data_csv_validation_endpoint_requires_csv_content_type():
     )
 
     assert response.status_code == 415
+
+
+def test_market_data_csv_validation_rejects_unverifiable_broker_provenance():
+    csv_body = CSV_HEADER + (
+        "NSE:NIFTY:INDEX,5m,2026-12-23T09:15:00+05:30,"
+        "25000,25020,24990,25010,1000,BROKER\\n"
+    )
+    response = client.post(
+        "/api/v1/market-data/import/validate",
+        content=csv_body,
+        headers={"Content-Type": "text/csv"},
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["accepted_rows"] == 0
+    assert payload["rejected_rows"] == 1
+    assert "provenance cannot be asserted" in payload["errors"][0]["message"]
