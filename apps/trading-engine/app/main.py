@@ -17,6 +17,7 @@ from app.contracts.risk import PositionSizingRequest
 from app.contracts.paper_trading import (
     PaperAccountCreate,
     PaperEntryOrderRequest,
+    PaperRiskPreviewRequest,
     PaperExitOrderRequest,
     PaperCandleProcessRequest,
 )
@@ -280,6 +281,19 @@ def create_paper_account(request: PaperAccountCreate) -> dict:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except psycopg.Error as exc:
         raise HTTPException(status_code=503, detail="Paper account database operation failed") from exc
+
+
+@app.post("/api/v1/paper/orders/preview")
+def preview_paper_entry(request: PaperRiskPreviewRequest) -> dict:
+    """Read-only paper entry risk and cash preflight; never creates an order."""
+    try:
+        return PaperTradingRepository().preview_entry(request, get_enabled_underlyings())
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except psycopg.Error as exc:
+        raise HTTPException(status_code=503, detail="Paper risk preview database query failed") from exc
 
 
 @app.post("/api/v1/paper/orders/entry")
