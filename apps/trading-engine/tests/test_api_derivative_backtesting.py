@@ -81,3 +81,12 @@ def test_derivative_backtest_endpoint_rejects_unknown_contract(monkeypatch):
     monkeypatch.setattr("app.main.PostgresCandleRepository.get_contract", lambda *args, **kwargs: None)
     response = client.post("/api/v1/backtests/derivatives/run", json=payload())
     assert response.status_code == 404
+
+
+def test_derivative_backtest_endpoint_allows_registered_inactive_contract(monkeypatch):
+    inactive = contract().model_copy(update={"is_active": False})
+    monkeypatch.setattr("app.main.PostgresCandleRepository.get_contract", lambda *args, **kwargs: inactive)
+    monkeypatch.setattr("app.main.PostgresCandleRepository.get_candles", lambda *args, **kwargs: candles())
+    response = client.post("/api/v1/backtests/derivatives/run", json=payload())
+    assert response.status_code == 200
+    assert response.json()["contract"]["instrument_id"] == inactive.instrument_id
