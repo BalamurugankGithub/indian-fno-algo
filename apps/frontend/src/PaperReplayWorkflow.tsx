@@ -184,16 +184,10 @@ export default function PaperReplayWorkflow({ accountId, onRefresh }: Props) {
       </div>
       {dataCount !== null && <p className="muted tiny contract-data-status">{dataCount.toLocaleString("en-IN")} stored candles verified for the selected contract and range.</p>}
       <div className="replay-actions">
+        <button className="refresh-button secondary-action" disabled={working || !validEntry || !validReplay} onClick={() => void previewRisk()}>{working ? "Checking…" : "Preview risk & cash"}</button>
         <button className="refresh-button" disabled={working || !validEntry || !validReplay} onClick={() => void queueEntry()}>{working ? "Checking…" : "Verify data & queue paper entry"}</button>
         <button className="refresh-button secondary-action" disabled={working || !validReplay} onClick={() => void replay()}>{working ? "Processing…" : "Verify data & replay candles"}</button>
       </div>
-      {riskPreview && <div className={`notice replay-result ${riskPreview.allowed ? "" : "paper-error"}`} role="status">
-        <strong>{riskPreview.allowed ? "Preflight passed" : "Preflight blocked"}</strong>
-        <span> · Estimated entry ₹{Number(riskPreview.estimated_entry_price).toLocaleString("en-IN")} · {riskPreview.quantity} units · Estimated debit ₹{Number(riskPreview.estimated_debit).toLocaleString("en-IN")}</span>
-        {riskPreview.risk_check.estimated_loss_at_stop && <span> · Estimated loss at stop ₹{Number(riskPreview.risk_check.estimated_loss_at_stop).toLocaleString("en-IN")}</span>}
-        {riskPreview.reason && <span> · {riskPreview.reason.replace(/_/g, " ")}</span>}
-        <p>{riskPreview.note}</p>
-      </div>}
       {riskPreview && <div className={`notice replay-result ${riskPreview.allowed ? "" : "paper-error"}`} role="status">
         <strong>{riskPreview.allowed ? "Preflight passed" : "Preflight blocked"}</strong>
         <span> · Estimated entry ₹{Number(riskPreview.estimated_entry_price).toLocaleString("en-IN")} · {riskPreview.quantity} units · Estimated debit ₹{Number(riskPreview.estimated_debit).toLocaleString("en-IN")}</span>
