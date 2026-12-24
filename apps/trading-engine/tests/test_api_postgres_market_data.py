@@ -81,9 +81,9 @@ def test_candle_query_endpoint_returns_persisted_data():
 
 def test_multi_candle_sample_import_and_retrieval_round_trip():
     csv_body = HEADER + (
-        "NSE:NIFTY:INDEX,5m,2026-12-23T09:15:00+05:30,25000,25020,24990,25010,1000,SIMULATED\\n"
-        "NSE:NIFTY:INDEX,5m,2026-12-23T09:20:00+05:30,25010,25035,25005,25030,1200,SIMULATED\\n"
-        "NSE:NIFTY:INDEX,5m,2026-12-23T09:25:00+05:30,25030,25040,25015,25020,950,SIMULATED\\n"
+        "NSE:NIFTY:INDEX,5m,2026-12-23T09:15:00+05:30,25000,25020,24990,25010,1000,SIMULATED\n"
+        "NSE:NIFTY:INDEX,5m,2026-12-23T09:20:00+05:30,25010,25035,25005,25030,1200,SIMULATED\n"
+        "NSE:NIFTY:INDEX,5m,2026-12-23T09:25:00+05:30,25030,25040,25015,25020,950,SIMULATED\n"
     )
     imported = client.post(
         "/api/v1/market-data/import",
