@@ -85,12 +85,13 @@ export default function StrategyPaperBridge({ accountId, onRefresh }: { accountI
     if (start >= end) throw new Error("The signal has no eligible historical execution window in the selected range.");
     const query = new URLSearchParams({ instrument_id: contractId, interval, start: start.toISOString(), end: end.toISOString(), limit: "50000" });
     const market = await api<CandleResponse>(`/api/v1/market-data/candles?${query}`);
-    const candle = market.candles[0];
-    if (!candle) throw new Error("No stored option candles exist after this signal's earliest eligible execution time. Import actual candles for the selected contract.");
-    if (new Date(candle.timestamp) < start) throw new Error("The first option candle precedes the signal's eligible execution time.");
-    setReferencePrice(candle.close);
+    const candle = market.candles.find(item => new Date(item.timestamp).getTime() === start.getTime());
+    if (!candle) throw new Error("No option candle exists at the exact next-candle execution timestamp. Candidate blocked; import matching contract candles rather than using a later candle.");
+    // The paper engine fills queued entries at the next processed candle open.
+    // Use that same candle-open price for preflight, not its later close.
+    setReferencePrice(candle.open);
     setReferenceTime(candle.timestamp);
-    return candle.close;
+    return candle.open;
   }
 
   async function runPreflight() {
@@ -133,7 +134,7 @@ export default function StrategyPaperBridge({ accountId, onRefresh }: { accountI
 
   return <div className="paper-subsection strategy-paper-bridge">
     <div className="panel-heading"><div><span className="eyebrow">MANUAL STRATEGY APPROVAL</span><h3>Signal-to-paper candidate</h3></div><span className="muted tiny">Paper only · manual approval</span></div>
-    <p className="muted tiny">Signals use stored underlying-index candles. You must choose the option contract yourself. The bridge requires actual option candles at or after the signal's next-candle eligibility time; no contract or price is inferred.</p>
+    <p className="muted tiny">Signals use stored underlying-index candles. You must choose the option contract yourself. The bridge requires an actual option candle at the exact next-candle eligibility time and uses its open as the fill estimate; no later candle or index price is substituted.</p>
     <div className="replay-grid">
       <label>Underlying<select value={underlying} onChange={e => { setUnderlying(e.target.value); setSignals([]); setPreview(null); }}><option value="NIFTY">NIFTY</option><option value="BANKNIFTY">BANKNIFTY</option></select></label>
       <label>Interval<select value={interval} onChange={e => { setInterval(e.target.value); setSignals([]); setPreview(null); }}><option>1m</option><option>3m</option><option>5m</option><option>15m</option><option>30m</option><option>1h</option><option>1d</option></select></label>
@@ -150,7 +151,7 @@ export default function StrategyPaperBridge({ accountId, onRefresh }: { accountI
       <label>Stop-loss<input type="number" min="0.01" step="0.05" value={stop} onChange={e => { setStop(e.target.value); setPreview(null); }}/></label>
       <label>Target<input type="number" min="0.01" step="0.05" value={target} onChange={e => { setTarget(e.target.value); setPreview(null); }}/></label>
     </div>}
-    {referencePrice && <p className="muted tiny">Option reference close: {money(referencePrice)} at {new Date(referenceTime).toLocaleString("en-IN")} (actual stored contract candle; estimate only).</p>}
+    {referencePrice && <p className="muted tiny">Option eligible-candle open: {money(referencePrice)} at {new Date(referenceTime).toLocaleString("en-IN")} (exact next-candle open; estimate only).</p>}
     {signals.length > 0 && <div className="replay-actions">
       <button className="refresh-button secondary-action" disabled={busy || !selectedSignal || !selectedContract || !Number.isInteger(Number(lots)) || Number(lots) < 1 || Number(stop) <= 0 || Number(target) <= Number(stop)} onClick={() => void runPreflight()}>{busy ? "Checking…" : "Run risk preflight"}</button>
       <button className="refresh-button" disabled={busy || !valid || !preview?.allowed} onClick={() => void approvePaperOrder()}>{busy ? "Processing…" : "Approve & queue paper order"}</button>
