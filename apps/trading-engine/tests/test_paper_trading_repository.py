@@ -6,7 +6,7 @@ import psycopg
 import pytest
 
 from app.contracts.market_data import Candle
-from app.contracts.paper_trading import PaperAccountCreate, PaperEntryOrderRequest
+from app.contracts.paper_trading import PaperAccountCreate, PaperEntryOrderRequest, PaperExitOrderRequest
 from app.storage.paper_trading import PaperTradingRepository
 from app.universe import get_enabled_underlyings
 
@@ -112,3 +112,37 @@ def test_duplicate_candle_is_rejected_and_client_order_is_idempotent(repository)
     repository.process_candle(ACCOUNT_ID, candle(0), enabled)
     with pytest.raises(ValueError, match="Duplicate or out-of-order"):
         repository.process_candle(ACCOUNT_ID, candle(0), enabled)
+
+
+def test_duplicate_pending_exit_for_position_reuses_existing_order(repository):
+    enabled = get_enabled_underlyings()
+    entry = repository.submit_entry(PaperEntryOrderRequest(
+        account_id=ACCOUNT_ID,
+        client_order_id="exit-guard-entry",
+        contract_id=CONTRACT_ID,
+        lots=1,
+        stop_loss_price=Decimal("90"),
+        target_price=Decimal("120"),
+    ), enabled)
+    repository.process_candle(ACCOUNT_ID, candle(0), enabled)
+    position = repository.list_positions(ACCOUNT_ID)[0]
+
+    first = repository.submit_exit(PaperExitOrderRequest(
+        account_id=ACCOUNT_ID,
+        client_order_id="exit-guard-first",
+        position_id=str(position["position_id"]),
+    ))
+    second = repository.submit_exit(PaperExitOrderRequest(
+        account_id=ACCOUNT_ID,
+        client_order_id="exit-guard-second",
+        position_id=str(position["position_id"]),
+    ))
+
+    assert first["status"] == "PENDING"
+    assert second["order_id"] == first["order_id"]
+    assert second["idempotent_replay"] is True
+    pending_sells = [
+        order for order in repository.list_orders(ACCOUNT_ID)
+        if order["side"] == "SELL" and order["status"] == "PENDING"
+    ]
+    assert len(pending_sells) == 1

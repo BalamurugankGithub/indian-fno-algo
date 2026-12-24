@@ -237,11 +237,30 @@ class PaperTradingRepository:
                 SELECT position_id, contract_id, lots, quantity
                 FROM paper_positions
                 WHERE position_id = %s::uuid AND account_id = %s AND status = 'OPEN'
+                FOR UPDATE
                 """,
                 (request.position_id, request.account_id),
             ).fetchone()
             if not position:
                 raise ValueError("Unknown or already closed paper position")
+            # Locking the position serializes concurrent exit requests. Reuse an
+            # existing pending SELL instead of queuing duplicate exits.
+            pending_exit = connection.execute(
+                """
+                SELECT order_id, status FROM paper_orders
+                WHERE account_id = %s AND position_id = %s::uuid
+                  AND side = 'SELL' AND status = 'PENDING'
+                ORDER BY requested_at, order_id
+                LIMIT 1
+                """,
+                (request.account_id, request.position_id),
+            ).fetchone()
+            if pending_exit:
+                return {
+                    "order_id": str(pending_exit["order_id"]),
+                    "status": pending_exit["status"],
+                    "idempotent_replay": True,
+                }
             connection.execute(
                 """
                 INSERT INTO paper_orders (
