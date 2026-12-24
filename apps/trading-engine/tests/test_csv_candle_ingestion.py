@@ -64,3 +64,29 @@ def test_empty_csv_is_reported():
     report = parse_candle_csv("")
 
     assert report.errors[0].code == "EMPTY_FILE"
+
+def test_file_upload_cannot_claim_broker_or_vendor_provenance():
+    for source in ("BROKER", "MARKET_DATA_VENDOR"):
+        row = VALID_ROW.replace("FILE_IMPORT", source)
+        report = parse_candle_csv(HEADER + row)
+
+        assert report.accepted_rows == 0
+        assert report.rejected_rows == 1
+        assert "must use source FILE_IMPORT or SIMULATED" in report.errors[0].message
+
+
+def test_simulated_source_remains_explicitly_supported():
+    row = VALID_ROW.replace("FILE_IMPORT", "SIMULATED")
+    report = parse_candle_csv(HEADER + row)
+
+    assert report.accepted_rows == 1
+    assert report.candles[0].source.value == "SIMULATED"
+
+
+def test_duplicate_csv_header_columns_are_rejected():
+    duplicate_header = HEADER.replace("open,high", "open,open,high")
+    report = parse_candle_csv(duplicate_header + VALID_ROW)
+
+    assert report.accepted_rows == 0
+    assert report.errors[0].code == "INVALID_HEADER"
+    assert "duplicate column" in report.errors[0].message
