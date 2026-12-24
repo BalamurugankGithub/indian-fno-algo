@@ -91,7 +91,7 @@ export default function PaperReplayWorkflow({ accountId, onRefresh }: Props) {
     setWorking(true); setError(""); setMessage(""); setRiskPreview(null);
     try {
       const market = await verifyContractCandles();
-      const latestClose = market.candles[market.candles.length - 1]?.close;
+      const latestClose = market.candles[0]?.open;
       if (!latestClose) throw new Error("The selected contract has no usable closing price for a risk estimate.");
       const preview = await request<RiskPreview>("/api/v1/paper/orders/preview", {
         method: "POST", headers: { "Content-Type": "application/json" },
@@ -134,7 +134,7 @@ export default function PaperReplayWorkflow({ accountId, onRefresh }: Props) {
           target_price: target,
         }),
       });
-      setMessage(`Paper entry queued: ${result.status}. ${market.count} exact-contract candles are available; latest stored close ${latestClose}. The engine will re-check stop/target, available cash and account risk limits at the next replayed candle open.`);
+      setMessage(`Paper entry queued: ${result.status}. ${market.count} exact-contract candles are available; first replay candle open ${latestClose}. The engine will re-check stop/target, available cash and account risk limits at the next replayed candle open.`);
       onRefresh();
     } catch (err) { setError(err instanceof Error ? err.message : "Unable to queue paper entry."); }
     finally { setWorking(false); }
@@ -177,11 +177,11 @@ export default function PaperReplayWorkflow({ accountId, onRefresh }: Props) {
       <div className="replay-grid">
         <label>Stop-loss price<input type="number" min="0.01" step={selectedContract?.tick_size ?? "0.05"} value={stop} onChange={e => { setStop(e.target.value); setRiskPreview(null); }} placeholder="e.g. 95" /></label>
         <label>Target price<input type="number" min="0.01" step={selectedContract?.tick_size ?? "0.05"} value={target} onChange={e => { setTarget(e.target.value); setRiskPreview(null); }} placeholder="e.g. 125" /></label>
-        <label>Interval<select value={interval} onChange={e => { setInterval(e.target.value); setDataCount(null); }}><option value="1m">1 minute</option><option value="3m">3 minutes</option><option value="5m">5 minutes</option><option value="15m">15 minutes</option><option value="30m">30 minutes</option><option value="1h">1 hour</option><option value="1d">1 day</option></select></label>
+        <label>Interval<select value={interval} onChange={e => { setInterval(e.target.value); setDataCount(null); setRiskPreview(null); }}><option value="1m">1 minute</option><option value="3m">3 minutes</option><option value="5m">5 minutes</option><option value="15m">15 minutes</option><option value="30m">30 minutes</option><option value="1h">1 hour</option><option value="1d">1 day</option></select></label>
       </div>
       <div className="replay-grid replay-range">
-        <label>Start (local time)<input type="datetime-local" value={start} onChange={e => { setStart(e.target.value); setDataCount(null); }} /></label>
-        <label>End (local time)<input type="datetime-local" value={end} onChange={e => { setEnd(e.target.value); setDataCount(null); }} /></label>
+        <label>Start (local time)<input type="datetime-local" value={start} onChange={e => { setStart(e.target.value); setDataCount(null); setRiskPreview(null); }} /></label>
+        <label>End (local time)<input type="datetime-local" value={end} onChange={e => { setEnd(e.target.value); setDataCount(null); setRiskPreview(null); }} /></label>
       </div>
       {dataCount !== null && <p className="muted tiny contract-data-status">{dataCount.toLocaleString("en-IN")} stored candles verified for the selected contract and range.</p>}
       <div className="replay-actions">
