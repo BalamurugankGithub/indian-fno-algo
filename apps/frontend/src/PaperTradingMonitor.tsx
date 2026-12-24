@@ -1,5 +1,6 @@
 import { useState } from "react";
 import PaperReplayWorkflow from "./PaperReplayWorkflow";
+import StrategyPaperBridge from "./StrategyPaperBridge";
 
 type Account = {
   account_id: string;
@@ -95,6 +96,7 @@ export default function PaperTradingMonitor() {
             <div><span className="eyebrow">TOTAL ORDERS</span><strong>{account.total_orders}</strong></div>
           </div>
           <PaperReplayWorkflow accountId={accountId.trim()} onRefresh={() => void loadAccount()} />
+          <StrategyPaperBridge accountId={accountId.trim()} onRefresh={() => void loadAccount()} />
           <div className="paper-subsection">
             <div className="panel-heading"><div><span className="eyebrow">CURRENT EXPOSURE</span><h3>Open positions</h3></div><span className="muted tiny">{positions.length} open</span></div>
             <div className="table-scroll">
