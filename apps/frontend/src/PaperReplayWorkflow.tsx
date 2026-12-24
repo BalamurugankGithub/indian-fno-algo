@@ -86,10 +86,42 @@ export default function PaperReplayWorkflow({ accountId, onRefresh }: Props) {
     return result;
   }
 
-  async function queueEntry() {
-    setWorking(true); setError(""); setMessage("");
+  async function previewRisk() {
+    setWorking(true); setError(""); setMessage(""); setRiskPreview(null);
     try {
       const market = await verifyContractCandles();
+      const latestClose = market.candles[market.candles.length - 1]?.close;
+      if (!latestClose) throw new Error("The selected contract has no usable closing price for a risk estimate.");
+      const preview = await request<RiskPreview>("/api/v1/paper/orders/preview", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          account_id: accountId, contract_id: contractId, lots: Number(lots),
+          entry_price: latestClose, stop_loss_price: stop, target_price: target,
+        }),
+      });
+      setRiskPreview(preview);
+      setMessage(preview.allowed
+        ? `Risk preflight passed for ${preview.requested_lots} lot(s). Estimated debit ₹${Number(preview.estimated_debit).toLocaleString("en-IN")} against ₹${Number(preview.available_cash).toLocaleString("en-IN")} available cash. This is an estimate, not a fill approval.`
+        : `Risk preflight blocked: ${preview.reason ?? "Risk limits not satisfied"}.`);
+    } catch (err) { setError(err instanceof Error ? err.message : "Unable to preview paper risk."); }
+    finally { setWorking(false); }
+  }
+
+  async function queueEntry() {
+    setWorking(true); setError(""); setMessage(""); setRiskPreview(null);
+    try {
+      const market = await verifyContractCandles();
+      const latestClose = market.candles[market.candles.length - 1]?.close;
+      if (!latestClose) throw new Error("The selected contract has no usable closing price for a risk estimate.");
+      const preflight = await request<RiskPreview>("/api/v1/paper/orders/preview", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          account_id: accountId, contract_id: contractId, lots: Number(lots),
+          entry_price: latestClose, stop_loss_price: stop, target_price: target,
+        }),
+      });
+      setRiskPreview(preflight);
+      if (!preflight.allowed) throw new Error(`Paper entry blocked by risk preflight: ${preflight.reason ?? "risk limits not satisfied"}`);
       const result = await request<{ status: string; order_id: string; idempotent_replay?: boolean }>("/api/v1/paper/orders/entry", {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -101,8 +133,7 @@ export default function PaperReplayWorkflow({ accountId, onRefresh }: Props) {
           target_price: target,
         }),
       });
-      const latestClose = market.candles[market.candles.length - 1]?.close;
-      setMessage(`Paper entry queued: ${result.status}. ${market.count} exact-contract candles are available; latest stored close ${latestClose ?? "—"}. The engine will re-check stop/target, available cash and account risk limits at the next replayed candle open.`);
+      setMessage(`Paper entry queued: ${result.status}. ${market.count} exact-contract candles are available; latest stored close ${latestClose}. The engine will re-check stop/target, available cash and account risk limits at the next replayed candle open.`);
       onRefresh();
     } catch (err) { setError(err instanceof Error ? err.message : "Unable to queue paper entry."); }
     finally { setWorking(false); }
@@ -156,6 +187,13 @@ export default function PaperReplayWorkflow({ accountId, onRefresh }: Props) {
         <button className="refresh-button" disabled={working || !validEntry || !validReplay} onClick={() => void queueEntry()}>{working ? "Checking…" : "Verify data & queue paper entry"}</button>
         <button className="refresh-button secondary-action" disabled={working || !validReplay} onClick={() => void replay()}>{working ? "Processing…" : "Verify data & replay candles"}</button>
       </div>
+      {riskPreview && <div className={`notice replay-result ${riskPreview.allowed ? "" : "paper-error"}`} role="status">
+        <strong>{riskPreview.allowed ? "Preflight passed" : "Preflight blocked"}</strong>
+        <span> · Estimated entry ₹{Number(riskPreview.estimated_entry_price).toLocaleString("en-IN")} · {riskPreview.quantity} units · Estimated debit ₹{Number(riskPreview.estimated_debit).toLocaleString("en-IN")}</span>
+        {riskPreview.risk_check.estimated_loss_at_stop && <span> · Estimated loss at stop ₹{Number(riskPreview.risk_check.estimated_loss_at_stop).toLocaleString("en-IN")}</span>}
+        {riskPreview.reason && <span> · {riskPreview.reason.replace(/_/g, " ")}</span>}
+        <p>{riskPreview.note}</p>
+      </div>}
       {riskPreview && <div className={`notice replay-result ${riskPreview.allowed ? "" : "paper-error"}`} role="status">
         <strong>{riskPreview.allowed ? "Preflight passed" : "Preflight blocked"}</strong>
         <span> · Estimated entry ₹{Number(riskPreview.estimated_entry_price).toLocaleString("en-IN")} · {riskPreview.quantity} units · Estimated debit ₹{Number(riskPreview.estimated_debit).toLocaleString("en-IN")}</span>
