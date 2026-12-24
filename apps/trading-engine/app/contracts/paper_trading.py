@@ -42,11 +42,14 @@ class PaperEntryOrderRequest(BaseModel):
     lots: int = Field(ge=1, le=1000)
     stop_loss_price: Decimal = Field(gt=0)
     target_price: Decimal = Field(gt=0)
+    execution_timestamp: datetime | None = None
 
     @model_validator(mode="after")
     def validate_levels(self):
         if self.stop_loss_price >= self.target_price:
             raise ValueError("Long-option stop_loss_price must be below target_price")
+        if self.execution_timestamp is not None and (self.execution_timestamp.tzinfo is None or self.execution_timestamp.utcoffset() is None):
+            raise ValueError("execution_timestamp must include a timezone offset")
         return self
 
 
@@ -69,6 +72,13 @@ class PaperExitOrderRequest(BaseModel):
     account_id: str = Field(min_length=1, max_length=64)
     client_order_id: str = Field(min_length=1, max_length=100)
     position_id: str = Field(min_length=1, max_length=64)
+    execution_timestamp: datetime | None = None
+
+    @model_validator(mode="after")
+    def validate_execution_timestamp(self):
+        if self.execution_timestamp is not None and (self.execution_timestamp.tzinfo is None or self.execution_timestamp.utcoffset() is None):
+            raise ValueError("execution_timestamp must include a timezone offset")
+        return self
 
 
 class PaperCandleProcessRequest(BaseModel):
