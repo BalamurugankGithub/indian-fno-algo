@@ -222,3 +222,32 @@ def test_complete_manual_entry_and_exit_lifecycle_reconciles_paper_ledger(reposi
     assert summary["open_positions"] == 0
     assert summary["total_orders"] == 2
     assert Decimal(summary["available_cash"]) > Decimal("0")
+
+
+def test_distinct_client_order_cannot_queue_duplicate_pending_entry_for_contract(repository):
+    enabled = get_enabled_underlyings()
+    first = repository.submit_entry(PaperEntryOrderRequest(
+        account_id=ACCOUNT_ID,
+        client_order_id="pending-entry-first",
+        contract_id=CONTRACT_ID,
+        lots=1,
+        stop_loss_price=Decimal("90"),
+        target_price=Decimal("120"),
+    ), enabled)
+    assert first["status"] == "PENDING"
+
+    with pytest.raises(ValueError, match="pending paper entry already exists"):
+        repository.submit_entry(PaperEntryOrderRequest(
+            account_id=ACCOUNT_ID,
+            client_order_id="pending-entry-second",
+            contract_id=CONTRACT_ID,
+            lots=1,
+            stop_loss_price=Decimal("90"),
+            target_price=Decimal("120"),
+        ), enabled)
+
+    pending_buys = [
+        order for order in repository.list_orders(ACCOUNT_ID)
+        if order["side"] == "BUY" and order["status"] == "PENDING"
+    ]
+    assert len(pending_buys) == 1
