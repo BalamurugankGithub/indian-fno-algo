@@ -116,3 +116,23 @@ footer strong{color:#e7edf7}
 .replay-result{margin-top:14px;line-height:1.5}
 @media(max-width:700px){.replay-grid,.replay-range{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:460px){.replay-grid,.replay-range{grid-template-columns:1fr}}
+
+
+/* Historical strategy signal workbench */
+.signal-panel{padding:24px;margin-top:4px}
+.signal-heading{display:flex;justify-content:space-between;align-items:flex-end;gap:12px}
+.signal-intro{max-width:980px;line-height:1.55;margin:10px 0 16px}
+.signal-controls{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;align-items:end;margin:18px 0}
+.signal-controls label{display:flex;flex-direction:column;gap:7px;color:#9aabc2;font-size:.75rem;font-weight:650;min-width:0}
+.signal-controls input,.signal-controls select{width:100%;min-width:0;box-sizing:border-box;border:1px solid #344b68;background:#0b192b;color:#e7edf7;border-radius:8px;padding:10px;font:inherit;color-scheme:dark}
+.signal-controls button{height:40px}
+.signal-summary{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:18px 0}
+.signal-summary>div{background:#0d1b2d;border:1px solid #263a55;border-radius:10px;padding:13px;min-width:0}
+.signal-summary .eyebrow{display:block;font-size:.58rem;letter-spacing:.1em}
+.signal-summary strong{display:block;font-size:1rem;margin-top:8px;overflow-wrap:anywhere}
+.signal-table{min-width:850px}
+.signal-action{font-size:.68rem;font-weight:800;letter-spacing:.04em}
+.signal-action.enter{color:#5ad7a4}
+.signal-action.exit{color:#ffb56b}
+@media(max-width:900px){.signal-controls{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:560px){.signal-panel{padding:16px}.signal-controls{grid-template-columns:1fr 1fr}.signal-summary{grid-template-columns:repeat(2,minmax(0,1fr))}.signal-heading{align-items:flex-start;flex-direction:column}}
