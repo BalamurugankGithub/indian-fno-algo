@@ -9,6 +9,12 @@ type Contract = {
 type ContractResponse = { count: number; contracts: Contract[] };
 type Candle = { timestamp: string; close: string; open: string };
 type CandleResponse = { instrument_id: string; interval: string; count: number; candles: Candle[] };
+type RiskPreview = {
+  allowed: boolean; reason: string | null; requested_lots: number; quantity: number;
+  estimated_entry_price: string; estimated_debit: string; available_cash: string;
+  risk_check: { estimated_loss_at_stop?: string; risk_percent_of_capital?: string; lots?: number; reason?: string };
+  note: string; execution_mode: string;
+};
 type ReplayResult = {
   status: string; provider: string; processed_candles: number;
   execution_mode: string; results: Array<{ result: { filled_order_ids?: string[]; rejected_orders?: Array<{ order_id: string; reason: string }>; automatic_exit_order_ids?: string[] } }>;
@@ -49,7 +55,7 @@ export default function PaperReplayWorkflow({ accountId, onRefresh }: Props) {
   const [working, setWorking] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
-  const [dataCount, setDataCount] = useState<number | null>(null);
+  const [dataCount, setDataCount] = useState<number | null>(null);\n  const [riskPreview, setRiskPreview] = useState<RiskPreview | null>(null);
   const selectedContract = useMemo(() => contracts.find(contract => contract.instrument_id === contractId) ?? null, [contracts, contractId]);
 
   useEffect(() => {
@@ -132,13 +138,13 @@ export default function PaperReplayWorkflow({ accountId, onRefresh }: Props) {
       <p className="muted tiny replay-intro">Choose an active option from the canonical contract registry. Before queueing an entry or replaying, the workbench verifies that historical candles exist for that exact contract, interval and time range.</p>
       <div className="replay-grid contract-selection-grid">
         <label>Underlying<select value={underlying} onChange={e => setUnderlying(e.target.value)}><option value="NIFTY">NIFTY</option><option value="BANKNIFTY">BANKNIFTY</option></select></label>
-        <label className="contract-select-label">Registered option contract<select value={contractId} onChange={e => { setContractId(e.target.value); setDataCount(null); }} disabled={contractsLoading || contracts.length === 0}><option value="">{contractsLoading ? "Loading contracts…" : contracts.length ? "Select an option contract" : "No active contracts registered"}</option>{contracts.map(contract => <option key={contract.instrument_id} value={contract.instrument_id}>{contractLabel(contract)}</option>)}</select></label>
-        <label>Lots<input type="number" min="1" max="1000" step="1" value={lots} onChange={e => setLots(e.target.value)} /></label>
+        <label className="contract-select-label">Registered option contract<select value={contractId} onChange={e => { setContractId(e.target.value); setDataCount(null); setRiskPreview(null); }} disabled={contractsLoading || contracts.length === 0}><option value="">{contractsLoading ? "Loading contracts…" : contracts.length ? "Select an option contract" : "No active contracts registered"}</option>{contracts.map(contract => <option key={contract.instrument_id} value={contract.instrument_id}>{contractLabel(contract)}</option>)}</select></label>
+        <label>Lots<input type="number" min="1" max="1000" step="1" value={lots} onChange={e => { setLots(e.target.value); setRiskPreview(null); }} /></label>
       </div>
       {selectedContract && <div className="contract-detail-strip"><span><strong>{selectedContract.trading_symbol}</strong></span><span>Lot size: {selectedContract.lot_size}</span><span>Tick: {selectedContract.tick_size}</span><span>Contract ID: {selectedContract.instrument_id}</span></div>}
       <div className="replay-grid">
-        <label>Stop-loss price<input type="number" min="0.01" step={selectedContract?.tick_size ?? "0.05"} value={stop} onChange={e => setStop(e.target.value)} placeholder="e.g. 95" /></label>
-        <label>Target price<input type="number" min="0.01" step={selectedContract?.tick_size ?? "0.05"} value={target} onChange={e => setTarget(e.target.value)} placeholder="e.g. 125" /></label>
+        <label>Stop-loss price<input type="number" min="0.01" step={selectedContract?.tick_size ?? "0.05"} value={stop} onChange={e => { setStop(e.target.value); setRiskPreview(null); }} placeholder="e.g. 95" /></label>
+        <label>Target price<input type="number" min="0.01" step={selectedContract?.tick_size ?? "0.05"} value={target} onChange={e => { setTarget(e.target.value); setRiskPreview(null); }} placeholder="e.g. 125" /></label>
         <label>Interval<select value={interval} onChange={e => { setInterval(e.target.value); setDataCount(null); }}><option value="1m">1 minute</option><option value="3m">3 minutes</option><option value="5m">5 minutes</option><option value="15m">15 minutes</option><option value="30m">30 minutes</option><option value="1h">1 hour</option><option value="1d">1 day</option></select></label>
       </div>
       <div className="replay-grid replay-range">
@@ -150,6 +156,13 @@ export default function PaperReplayWorkflow({ accountId, onRefresh }: Props) {
         <button className="refresh-button" disabled={working || !validEntry || !validReplay} onClick={() => void queueEntry()}>{working ? "Checking…" : "Verify data & queue paper entry"}</button>
         <button className="refresh-button secondary-action" disabled={working || !validReplay} onClick={() => void replay()}>{working ? "Processing…" : "Verify data & replay candles"}</button>
       </div>
+      {riskPreview && <div className={`notice replay-result ${riskPreview.allowed ? "" : "paper-error"}`} role="status">
+        <strong>{riskPreview.allowed ? "Preflight passed" : "Preflight blocked"}</strong>
+        <span> · Estimated entry ₹{Number(riskPreview.estimated_entry_price).toLocaleString("en-IN")} · {riskPreview.quantity} units · Estimated debit ₹{Number(riskPreview.estimated_debit).toLocaleString("en-IN")}</span>
+        {riskPreview.risk_check.estimated_loss_at_stop && <span> · Estimated loss at stop ₹{Number(riskPreview.risk_check.estimated_loss_at_stop).toLocaleString("en-IN")}</span>}
+        {riskPreview.reason && <span> · {riskPreview.reason.replace(/_/g, " ")}</span>}
+        <p>{riskPreview.note}</p>
+      </div>}
       {message && <div className="notice replay-result" role="status">{message}</div>}
       {error && <div className="notice paper-error" role="alert">{error}</div>}
       <p className="paper-safety"><strong>Risk gate:</strong> The paper engine validates available cash, whole-lot position sizing, daily loss limits, aggregate open risk, stop/target versus actual next-candle fill, fees and slippage before accepting a fill. A queued order is not a guaranteed fill and may be rejected at replay.</p>
