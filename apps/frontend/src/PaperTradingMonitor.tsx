@@ -1,0 +1,129 @@
+import { useState } from "react";
+
+type Account = {
+  account_id: string;
+  starting_capital: string;
+  available_cash: string;
+  realized_pnl_today: string;
+  open_risk: string;
+  open_positions: number;
+  total_orders: number;
+};
+type Position = {
+  position_id: string; contract_id: string; lots: number; quantity: number;
+  entry_price: string; stop_loss_price: string; target_price: string;
+  open_risk: string; opened_at: string; status: string;
+};
+type PaperOrder = {
+  order_id: string; client_order_id: string; contract_id: string; side: string;
+  lots: number; quantity: number; status: string; rejection_reason?: string | null;
+  requested_at: string; fill_timestamp?: string | null; fill_price?: string | null;
+};
+type PositionResponse = { count: number; positions: Position[] };
+type OrderResponse = { count: number; orders: PaperOrder[] };
+
+function money(value: string | number | undefined) {
+  if (value === undefined) return "—";
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed.toLocaleString("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 2 }) : "—";
+}
+function dateTime(value?: string | null) {
+  return value ? new Date(value).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" }) : "—";
+}
+async function request<T>(path: string): Promise<T> {
+  const response = await fetch(path);
+  const body = await response.text();
+  if (!response.ok) {
+    let message = body || `HTTP ${response.status}`;
+    try { const parsed = JSON.parse(body); message = typeof parsed.detail === "string" ? parsed.detail : JSON.stringify(parsed.detail ?? parsed); } catch { /* keep response text */ }
+    throw new Error(message);
+  }
+  return JSON.parse(body) as T;
+}
+
+export default function PaperTradingMonitor() {
+  const [accountId, setAccountId] = useState("");
+  const [account, setAccount] = useState<Account | null>(null);
+  const [positions, setPositions] = useState<Position[]>([]);
+  const [orders, setOrders] = useState<PaperOrder[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+  const [updatedAt, setUpdatedAt] = useState<Date | null>(null);
+
+  async function loadAccount() {
+    const id = accountId.trim();
+    if (!id) { setError("Enter your paper account ID to load its ledger."); return; }
+    setLoading(true); setError("");
+    try {
+      const [summary, positionResult, orderResult] = await Promise.all([
+        request<Account>(`/api/v1/paper/accounts/${encodeURIComponent(id)}`),
+        request<PositionResponse>(`/api/v1/paper/accounts/${encodeURIComponent(id)}/positions?open_only=true`),
+        request<OrderResponse>(`/api/v1/paper/accounts/${encodeURIComponent(id)}/orders`),
+      ]);
+      setAccount(summary);
+      setPositions(positionResult.positions);
+      setOrders(orderResult.orders);
+      setUpdatedAt(new Date());
+    } catch (err) {
+      setAccount(null); setPositions([]); setOrders([]);
+      setError(err instanceof Error ? err.message : "Unable to load paper account.");
+    } finally { setLoading(false); }
+  }
+
+  return (
+    <section className="panel paper-panel">
+      <div className="panel-heading paper-heading">
+        <div><span className="eyebrow">SIMULATED ACCOUNT LEDGER</span><h2>Paper trading monitor</h2></div>
+        <span className="muted tiny">Read-only · paper account only</span>
+      </div>
+      <div className="paper-account-controls">
+        <label htmlFor="paper-account-id">Paper account ID</label>
+        <input id="paper-account-id" value={accountId} onChange={event => setAccountId(event.target.value)} placeholder="Enter an existing paper account ID" onKeyDown={event => { if (event.key === "Enter") void loadAccount(); }} />
+        <button className="refresh-button" onClick={() => void loadAccount()} disabled={loading}>{loading ? "Loading…" : account ? "Refresh account" : "Load account"}</button>
+      </div>
+      {updatedAt && <p className="muted tiny paper-updated">Last updated {updatedAt.toLocaleTimeString("en-IN")}</p>}
+      {error && <div className="notice paper-error" role="alert"><strong>Paper account unavailable</strong><p>{error}</p><p>Use an existing account ID. This monitor does not create accounts or submit orders.</p></div>}
+      {account ? (
+        <>
+          <div className="paper-stats">
+            <div><span className="eyebrow">STARTING CAPITAL</span><strong>{money(account.starting_capital)}</strong></div>
+            <div><span className="eyebrow">AVAILABLE CASH</span><strong>{money(account.available_cash)}</strong></div>
+            <div><span className="eyebrow">REALIZED P&amp;L TODAY</span><strong className={Number(account.realized_pnl_today) >= 0 ? "up" : "down"}>{money(account.realized_pnl_today)}</strong></div>
+            <div><span className="eyebrow">OPEN RISK</span><strong>{money(account.open_risk)}</strong></div>
+            <div><span className="eyebrow">OPEN POSITIONS</span><strong>{account.open_positions}</strong></div>
+            <div><span className="eyebrow">TOTAL ORDERS</span><strong>{account.total_orders}</strong></div>
+          </div>
+          <div className="paper-subsection">
+            <div className="panel-heading"><div><span className="eyebrow">CURRENT EXPOSURE</span><h3>Open positions</h3></div><span className="muted tiny">{positions.length} open</span></div>
+            <div className="table-scroll">
+              <table className="data-table paper-table">
+                <thead><tr><th>Contract</th><th>Lots</th><th>Qty</th><th>Entry</th><th>Stop loss</th><th>Target</th><th>Open risk</th><th>Opened</th></tr></thead>
+                <tbody>{positions.map(position => <tr key={position.position_id}>
+                  <td>{position.contract_id}</td><td>{position.lots}</td><td>{position.quantity}</td>
+                  <td>{money(position.entry_price)}</td><td>{money(position.stop_loss_price)}</td><td>{money(position.target_price)}</td><td>{money(position.open_risk)}</td><td>{dateTime(position.opened_at)}</td>
+                </tr>)}
+                {positions.length === 0 && <tr><td colSpan={8} className="empty-cell">No open paper positions.</td></tr>}</tbody>
+              </table>
+            </div>
+          </div>
+          <div className="paper-subsection">
+            <div className="panel-heading"><div><span className="eyebrow">SIMULATION LEDGER</span><h3>Order history</h3></div><span className="muted tiny">{orders.length} orders</span></div>
+            <div className="table-scroll">
+              <table className="data-table paper-table">
+                <thead><tr><th>Requested</th><th>Contract</th><th>Side</th><th>Lots</th><th>Quantity</th><th>Status</th><th>Fill price</th><th>Fill time / reason</th></tr></thead>
+                <tbody>{orders.map(order => <tr key={order.order_id}>
+                  <td>{dateTime(order.requested_at)}</td><td>{order.contract_id}</td><td>{order.side}</td><td>{order.lots}</td><td>{order.quantity}</td>
+                  <td><span className={`paper-order-status ${order.status.toLowerCase()}`}>{order.status}</span></td>
+                  <td>{money(order.fill_price ?? undefined)}</td><td>{order.fill_timestamp ? dateTime(order.fill_timestamp) : order.rejection_reason ?? "—"}</td>
+                </tr>)}
+                {orders.length === 0 && <tr><td colSpan={8} className="empty-cell">No paper orders recorded for this account.</td></tr>}</tbody>
+              </table>
+            </div>
+          </div>
+          <p className="muted footnote">Account summary reports realized P&amp;L for the current India trading date. Open-position unrealized P&amp;L is not provided by the current API and is intentionally not estimated here.</p>
+        </>
+      ) : !error ? <p className="paper-empty muted">Load an existing paper account to inspect balances, open positions and simulated order history.</p> : null}
+      <p className="paper-safety"><strong>Safety:</strong> This screen only reads the simulated paper ledger. It does not place, modify or cancel orders, and it does not connect to a broker.</p>
+    </section>
+  );
+}
