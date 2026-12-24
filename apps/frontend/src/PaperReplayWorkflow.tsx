@@ -55,7 +55,8 @@ export default function PaperReplayWorkflow({ accountId, onRefresh }: Props) {
   const [working, setWorking] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
-  const [dataCount, setDataCount] = useState<number | null>(null);\n  const [riskPreview, setRiskPreview] = useState<RiskPreview | null>(null);
+  const [dataCount, setDataCount] = useState<number | null>(null);
+  const [riskPreview, setRiskPreview] = useState<RiskPreview | null>(null);
   const selectedContract = useMemo(() => contracts.find(contract => contract.instrument_id === contractId) ?? null, [contracts, contractId]);
 
   useEffect(() => {
