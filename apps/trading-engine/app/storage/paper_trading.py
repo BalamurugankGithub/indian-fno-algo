@@ -226,12 +226,13 @@ class PaperTradingRepository:
                 """
                 INSERT INTO paper_orders (
                     order_id, account_id, client_order_id, contract_id, side,
-                    lots, quantity, stop_loss_price, target_price, execution_timestamp, status
-                ) VALUES (%s, %s, %s, %s, 'BUY', %s, %s, %s, %s, %s, 'PENDING')
+                    lots, quantity, stop_loss_price, target_price, execution_timestamp, execution_interval, status
+                ) VALUES (%s, %s, %s, %s, 'BUY', %s, %s, %s, %s, %s, %s, 'PENDING')
                 """,
                 (order_id, request.account_id, request.client_order_id, request.contract_id,
                  request.lots, request.lots * contract.lot_size,
-                 request.stop_loss_price, request.target_price, request.execution_timestamp),
+                 request.stop_loss_price, request.target_price, request.execution_timestamp,
+                 request.execution_interval.value if request.execution_interval else None),
             )
         return {"order_id": order_id, "status": "PENDING", "idempotent_replay": False}
 
@@ -277,12 +278,13 @@ class PaperTradingRepository:
                 """
                 INSERT INTO paper_orders (
                     order_id, account_id, client_order_id, contract_id, position_id,
-                    side, lots, quantity, execution_timestamp, status
-                ) VALUES (%s, %s, %s, %s, %s::uuid, 'SELL', %s, %s, %s, 'PENDING')
+                    side, lots, quantity, execution_timestamp, execution_interval, status
+                ) VALUES (%s, %s, %s, %s, %s::uuid, 'SELL', %s, %s, %s, %s, 'PENDING')
                 """,
                 (order_id, request.account_id, request.client_order_id,
                  position["contract_id"], request.position_id,
-                 position["lots"], position["quantity"], request.execution_timestamp),
+                 position["lots"], position["quantity"], request.execution_timestamp,
+                 request.execution_interval.value if request.execution_interval else None),
             )
         return {"order_id": order_id, "status": "PENDING", "idempotent_replay": False}
 
@@ -356,7 +358,10 @@ class PaperTradingRepository:
 
             for order in orders:
                 eligible_at = order.get("execution_timestamp")
+                eligible_interval = order.get("execution_interval")
                 if eligible_at is not None:
+                    if candle.interval.value != eligible_interval:
+                        continue
                     if candle.timestamp < eligible_at:
                         continue
                     if candle.timestamp > eligible_at:

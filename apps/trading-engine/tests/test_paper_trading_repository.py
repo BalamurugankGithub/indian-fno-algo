@@ -54,10 +54,10 @@ def repository():
         connection.execute("DELETE FROM instruments WHERE instrument_id = %s", (CONTRACT_ID,))
 
 
-def candle(at_minute: int, *, low="99", high="101", open_price="100", close_price="100") -> Candle:
+def candle(at_minute: int, *, low="99", high="101", open_price="100", close_price="100", interval="5m") -> Candle:
     return Candle(
         instrument_id=CONTRACT_ID,
-        interval="5m",
+        interval=interval,
         timestamp=datetime(2027, 1, 4, 3, 45, tzinfo=timezone.utc) + timedelta(minutes=at_minute * 5),
         open=Decimal(open_price),
         high=Decimal(high),
@@ -265,6 +265,7 @@ def test_scheduled_entry_waits_for_exact_eligible_contract_candle(repository):
         stop_loss_price=Decimal("90"),
         target_price=Decimal("120"),
         execution_timestamp=eligible,
+        execution_interval="5m",
     ), enabled)
 
     before = repository.process_candle(ACCOUNT_ID, candle(0), enabled)
@@ -286,6 +287,7 @@ def test_scheduled_entry_is_rejected_if_exact_eligible_candle_was_missed(reposit
         stop_loss_price=Decimal("90"),
         target_price=Decimal("120"),
         execution_timestamp=candle(1).timestamp,
+        execution_interval="5m",
     ), enabled)
 
     result = repository.process_candle(ACCOUNT_ID, candle(2), enabled)
@@ -315,6 +317,7 @@ def test_scheduled_manual_exit_waits_for_exact_eligible_contract_candle(reposito
         client_order_id="scheduled-exit",
         position_id=str(position["position_id"]),
         execution_timestamp=eligible,
+        execution_interval="5m",
     ))
 
     before = repository.process_candle(ACCOUNT_ID, candle(1), enabled)
@@ -324,3 +327,28 @@ def test_scheduled_manual_exit_waits_for_exact_eligible_contract_candle(reposito
     exact = repository.process_candle(ACCOUNT_ID, candle(2), enabled)
     assert exit_order["order_id"] in exact["filled_order_ids"]
     assert repository.list_positions(ACCOUNT_ID) == []
+
+
+
+def test_scheduled_entry_ignores_same_timestamp_candle_from_wrong_interval(repository):
+    enabled = get_enabled_underlyings()
+    eligible = candle(1).timestamp
+    order = repository.submit_entry(PaperEntryOrderRequest(
+        account_id=ACCOUNT_ID,
+        client_order_id="scheduled-entry-interval",
+        contract_id=CONTRACT_ID,
+        lots=1,
+        stop_loss_price=Decimal("90"),
+        target_price=Decimal("120"),
+        execution_timestamp=eligible,
+        execution_interval="5m",
+    ), enabled)
+
+    wrong_interval = candle(1, interval="1m")
+    result = repository.process_candle(ACCOUNT_ID, wrong_interval, enabled)
+    assert order["order_id"] not in result["filled_order_ids"]
+    assert repository.list_orders(ACCOUNT_ID)[0]["status"] == "PENDING"
+    assert repository.list_positions(ACCOUNT_ID) == []
+
+    exact_interval = repository.process_candle(ACCOUNT_ID, candle(1, interval="5m"), enabled)
+    assert order["order_id"] in exact_interval["filled_order_ids"]
