@@ -26,3 +26,55 @@ def test_paper_entry_endpoint_rejects_invalid_order_levels():
         "target_price": "100"
     })
     assert response.status_code == 422
+
+
+def test_paper_risk_preview_rejects_invalid_long_option_levels():
+    response = client.post("/api/v1/paper/orders/preview", json={
+        "account_id": "paper-api-test",
+        "contract_id": "NSE:NIFTY:TEST:CE",
+        "lots": 1,
+        "entry_price": "100",
+        "stop_loss_price": "105",
+        "target_price": "120"
+    })
+    assert response.status_code == 422
+
+
+def test_paper_risk_preview_returns_service_unavailable_without_database(monkeypatch):
+    def fail(*args, **kwargs):
+        raise RuntimeError("DATABASE_URL is not configured")
+    monkeypatch.setattr("app.main.PaperTradingRepository", fail)
+    response = client.post("/api/v1/paper/orders/preview", json={
+        "account_id": "paper-api-test",
+        "contract_id": "NSE:NIFTY:TEST:CE",
+        "lots": 1,
+        "entry_price": "100",
+        "stop_loss_price": "90",
+        "target_price": "120"
+    })
+    assert response.status_code == 503
+
+
+def test_paper_risk_preview_returns_read_only_risk_result(monkeypatch):
+    class FakeRepository:
+        def preview_entry(self, request, enabled_underlyings):
+            return {
+                "allowed": True,
+                "reason": None,
+                "account_id": request.account_id,
+                "contract_id": request.contract_id,
+                "requested_lots": request.lots,
+                "execution_mode": "PAPER_ONLY",
+            }
+    monkeypatch.setattr("app.main.PaperTradingRepository", FakeRepository)
+    response = client.post("/api/v1/paper/orders/preview", json={
+        "account_id": "paper-api-test",
+        "contract_id": "NSE:NIFTY:TEST:CE",
+        "lots": 1,
+        "entry_price": "100",
+        "stop_loss_price": "90",
+        "target_price": "120"
+    })
+    assert response.status_code == 200
+    assert response.json()["allowed"] is True
+    assert response.json()["execution_mode"] == "PAPER_ONLY"

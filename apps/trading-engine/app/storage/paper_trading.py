@@ -75,6 +75,110 @@ class PaperTradingRepository:
                     raise ValueError("account_id already exists with a different starting_capital")
         return {key: str(value) if isinstance(value, Decimal) else value for key, value in row.items()}
 
+    def preview_entry(self, request, enabled_underlyings: list[UnderlyingConfig]) -> dict:
+        """Read-only preflight using the same account limits and cost model as paper fills."""
+        enabled = {item.symbol for item in enabled_underlyings}
+        with psycopg.connect(self.database_url, row_factory=dict_row) as connection:
+            account = connection.execute(
+                "SELECT * FROM paper_accounts WHERE account_id = %s",
+                (request.account_id,),
+            ).fetchone()
+            if not account:
+                raise ValueError("Unknown paper account")
+            contract = self._contract(connection, request.contract_id)
+            if contract is None or not contract.is_active:
+                raise ValueError("Unknown or inactive registered derivative contract")
+            if contract.instrument_type != InstrumentType.OPTION:
+                raise ValueError("Paper trading currently supports long option contracts only")
+            if contract.underlying_symbol not in enabled:
+                raise ValueError("Contract underlying is not enabled")
+            open_position = connection.execute(
+                "SELECT 1 FROM paper_positions WHERE account_id = %s AND contract_id = %s AND status = 'OPEN'",
+                (request.account_id, request.contract_id),
+            ).fetchone()
+            if open_position:
+                return {
+                    "allowed": False, "reason": "POSITION_ALREADY_OPEN",
+                    "account_id": request.account_id, "contract_id": request.contract_id,
+                    "requested_lots": request.lots, "execution_mode": "PAPER_ONLY",
+                    "note": "A paper position is already open for this contract.",
+                }
+
+            local_day = datetime.now(IST).date()
+            daily = connection.execute(
+                """
+                SELECT COALESCE(SUM(realized_pnl), 0) AS pnl
+                FROM paper_trades
+                WHERE account_id = %s AND realized_pnl IS NOT NULL
+                  AND (traded_at AT TIME ZONE 'Asia/Kolkata')::date = %s
+                """,
+                (request.account_id, local_day),
+            ).fetchone()
+            open_risk_row = connection.execute(
+                "SELECT COALESCE(SUM(open_risk), 0) AS risk FROM paper_positions WHERE account_id = %s AND status = 'OPEN'",
+                (request.account_id,),
+            ).fetchone()
+
+            estimated_entry = _fill_price(request.entry_price, "BUY", account["slippage_bps"])
+            if request.stop_loss_price >= estimated_entry or request.target_price <= estimated_entry:
+                return {
+                    "allowed": False, "reason": "STOP_TARGET_NOT_VALID_AT_ESTIMATED_FILL",
+                    "account_id": request.account_id, "contract_id": request.contract_id,
+                    "requested_lots": request.lots,
+                    "estimated_entry_price": str(estimated_entry),
+                    "execution_mode": "PAPER_ONLY",
+                    "note": "Stop and target must remain on the correct side of the estimated entry after slippage.",
+                }
+            cost_model = self._account_cost_model(account)
+            estimated_cost_per_lot = (
+                _order_costs(estimated_entry, contract.lot_size, "BUY", type("Costs", (), cost_model)())
+                + _order_costs(request.stop_loss_price, contract.lot_size, "SELL", type("Costs", (), cost_model)())
+            )
+            slippage_per_unit = estimated_entry * account["slippage_bps"] / Decimal("10000")
+            sizing = calculate_position_size(PositionSizingRequest(
+                contract=contract,
+                direction=TradeDirection.BUY,
+                entry_price=estimated_entry,
+                stop_loss_price=request.stop_loss_price,
+                target_price=request.target_price,
+                available_capital=account["starting_capital"],
+                risk_percent=account["risk_percent"],
+                max_capital_usage_percent=account["max_capital_usage_percent"],
+                estimated_round_trip_cost_per_lot=estimated_cost_per_lot,
+                slippage_per_unit=slippage_per_unit,
+                daily_realized_loss=max(ZERO, -daily["pnl"]),
+                max_daily_loss_percent=account["max_daily_loss_percent"],
+                current_open_risk=open_risk_row["risk"],
+                max_total_open_risk_percent=account["max_total_open_risk_percent"],
+                max_lots=request.lots,
+            ))
+            reason = sizing["reason"]
+            if sizing["allowed"] and sizing["lots"] < request.lots:
+                reason = "REQUESTED_LOTS_EXCEED_RISK_LIMIT"
+            quantity = request.lots * contract.lot_size
+            estimated_debit = estimated_entry * quantity + _order_costs(
+                estimated_entry, quantity, "BUY", type("Costs", (), cost_model)()
+            )
+            if sizing["allowed"] and sizing["lots"] >= request.lots and estimated_debit > account["available_cash"]:
+                reason = "INSUFFICIENT_PAPER_CASH"
+            allowed = sizing["allowed"] and sizing["lots"] >= request.lots and estimated_debit <= account["available_cash"]
+            return {
+                "allowed": allowed,
+                "reason": None if allowed else (reason or "RISK_LIMIT_EXCEEDED"),
+                "account_id": request.account_id,
+                "contract_id": request.contract_id,
+                "requested_lots": request.lots,
+                "quantity": quantity,
+                "estimated_entry_price": str(estimated_entry),
+                "stop_loss_price": str(request.stop_loss_price),
+                "target_price": str(request.target_price),
+                "estimated_debit": str(estimated_debit),
+                "available_cash": str(account["available_cash"]),
+                "risk_check": sizing,
+                "execution_mode": "PAPER_ONLY",
+                "note": "Read-only estimate; actual next-candle fill rechecks all risk limits and may differ.",
+            }
+
     def submit_entry(self, request: PaperEntryOrderRequest, enabled_underlyings: list[UnderlyingConfig]) -> dict:
         order_id = str(uuid4())
         enabled = {item.symbol for item in enabled_underlyings}
