@@ -20,7 +20,7 @@ async function getJson<T>(path: string): Promise<T> {
 }
 
 function StatusValue({ value, good = false }: { value: string; good?: boolean }) {
-  return <strong className={good ? "up" : "neutral"}>{value.replaceAll("_", " ")}</strong>;
+  return <strong className={good ? "up" : "neutral"}>{value.replace(/_/g, " ")}</strong>;
 }
 
 export default function App() {
@@ -92,7 +92,7 @@ export default function App() {
         </article>
         <article className="panel metric-card">
           <span className="eyebrow">LIVE ORDER EXECUTION</span>
-          <div className="metric-value disabled-value">{providers?.live_order_execution?.replaceAll("_", " ") ?? "—"}</div>
+          <div className="metric-value disabled-value">{providers?.live_order_execution?.replace(/_/g, " ") ?? "—"}</div>
           <p className="muted small">Intentionally disabled in this release</p>
         </article>
       </section>
@@ -102,7 +102,7 @@ export default function App() {
           <div className="panel-heading"><div><span className="eyebrow">MARKET ACCESS</span><h2>Provider readiness</h2></div></div>
           {providers?.providers.length ? providers.providers.map((provider) => (
             <div className="data-row" key={provider.provider_id}>
-              <div><strong>{provider.provider_id.replaceAll("_", " ")}</strong><p className="muted small">{provider.enabled ? "Enabled in configuration" : "Not enabled"}</p></div>
+              <div><strong>{provider.provider_id.replace(/_/g, " ")}</strong><p className="muted small">{provider.enabled ? "Enabled in configuration" : "Not enabled"}</p></div>
               <div className="row-status"><StatusValue value={provider.readiness} good={provider.can_connect} /><span className="muted tiny">{provider.can_connect ? "Connection available" : provider.credentials_ready ? "Adapter not connected" : "Credentials / setup pending"}</span></div>
             </div>
           )) : <p className="muted">Provider information is unavailable.</p>}
