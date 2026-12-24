@@ -7,6 +7,8 @@ import pytest
 
 from app.contracts.market_data import Candle
 from app.contracts.paper_trading import PaperAccountCreate, PaperEntryOrderRequest, PaperExitOrderRequest
+from app.contracts.strategy_signals import StrategySignalRequest
+from app.strategies.ema_crossover import generate_ema_crossover_signals
 from app.storage.paper_trading import PaperTradingRepository
 from app.universe import get_enabled_underlyings
 
@@ -222,6 +224,100 @@ def test_complete_manual_entry_and_exit_lifecycle_reconciles_paper_ledger(reposi
     assert summary["open_positions"] == 0
     assert summary["total_orders"] == 2
     assert Decimal(summary["available_cash"]) > Decimal("0")
+
+
+def test_ema_signal_to_paper_entry_exit_reconciles_costs_and_cash(repository):
+    enabled = get_enabled_underlyings()
+    prices = ["10", "9", "8", "9", "11", "12", "11", "8", "7"]
+    underlying_candles = [
+        Candle(
+            instrument_id="NSE:NIFTY:INDEX",
+            interval="5m",
+            timestamp=candle(index).timestamp,
+            open=Decimal(price),
+            high=Decimal(price) + Decimal("1"),
+            low=Decimal(price) - Decimal("1"),
+            close=Decimal(price),
+            volume=1000,
+            source="SIMULATED",
+        )
+        for index, price in enumerate(prices)
+    ]
+    signals = generate_ema_crossover_signals(StrategySignalRequest(
+        instrument_id="NSE:NIFTY:INDEX",
+        interval="5m",
+        candles=underlying_candles,
+        fast_period=2,
+        slow_period=3,
+    ))["signals"]
+    entry_signal = next(signal for signal in signals if signal["action"] == "ENTER_LONG")
+    exit_signal = next(signal for signal in signals if signal["action"] == "EXIT_LONG")
+    entry_time = entry_signal["earliest_execution_timestamp"]
+    exit_time = exit_signal["earliest_execution_timestamp"]
+    assert entry_time is not None and exit_time is not None and exit_time > entry_time
+
+    entry_index = next(i for i in range(len(prices)) if candle(i).timestamp == entry_time)
+    exit_index = next(i for i in range(len(prices)) if candle(i).timestamp == exit_time)
+    entry = repository.submit_entry(PaperEntryOrderRequest(
+        account_id=ACCOUNT_ID,
+        client_order_id="ema-paper-entry",
+        contract_id=CONTRACT_ID,
+        lots=1,
+        stop_loss_price=Decimal("90"),
+        target_price=Decimal("120"),
+        execution_timestamp=entry_time,
+        execution_interval="5m",
+    ), enabled)
+    assert entry["status"] == "PENDING"
+
+    entry_result = repository.process_candle(ACCOUNT_ID, candle(entry_index), enabled)
+    assert entry["order_id"] in entry_result["filled_order_ids"]
+    position = repository.list_positions(ACCOUNT_ID)[0]
+    assert position["opened_at"] == entry_time
+
+    exit_order = repository.submit_exit(PaperExitOrderRequest(
+        account_id=ACCOUNT_ID,
+        client_order_id="ema-paper-exit",
+        position_id=str(position["position_id"]),
+        execution_timestamp=exit_time,
+        execution_interval="5m",
+    ))
+    assert exit_order["status"] == "PENDING"
+    exit_result = repository.process_candle(ACCOUNT_ID, candle(exit_index, open_price="110"), enabled)
+    assert exit_order["order_id"] in exit_result["filled_order_ids"]
+    assert repository.list_positions(ACCOUNT_ID) == []
+
+    closed = repository.list_positions(ACCOUNT_ID, open_only=False)
+    assert len(closed) == 1 and closed[0]["status"] == "CLOSED"
+    assert closed[0]["closed_at"] == exit_time
+    assert Decimal(closed[0]["realized_pnl"]) > 0
+
+    with psycopg.connect(DATABASE_URL) as connection:
+        trades = connection.execute(
+            """
+            SELECT side, fill_price, costs, realized_pnl
+            FROM paper_trades
+            WHERE account_id = %s AND position_id = %s::uuid
+            ORDER BY traded_at
+            """,
+            (ACCOUNT_ID, str(position["position_id"])),
+        ).fetchall()
+    assert [trade[0] for trade in trades] == ["BUY", "SELL"]
+    buy, sell = trades
+    expected_net = (
+        (sell[1] - buy[1]) * position["quantity"] - buy[2] - sell[2]
+    )
+    assert sell[3] == expected_net == Decimal(closed[0]["realized_pnl"])
+
+    summary = repository.account_summary(ACCOUNT_ID)
+    expected_cash = (
+        Decimal(summary["starting_capital"])
+        - buy[1] * position["quantity"] - buy[2]
+        + sell[1] * position["quantity"] - sell[2]
+    )
+    assert Decimal(summary["available_cash"]) == expected_cash
+    assert summary["open_positions"] == 0
+    assert summary["total_orders"] == 2
 
 
 def test_distinct_client_order_cannot_queue_duplicate_pending_entry_for_contract(repository):
