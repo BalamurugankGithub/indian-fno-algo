@@ -149,3 +149,14 @@ footer strong{color:#e7edf7}
 .secondary-action{background:#263a55;border-color:#3b5475}
 @media(max-width:760px){.contract-selection-grid{grid-template-columns:1fr 1fr}.contract-select-label{grid-column:1/-1}}
 @media(max-width:480px){.contract-selection-grid{grid-template-columns:1fr}.contract-select-label{grid-column:auto}.replay-actions{flex-direction:column}.replay-actions button{width:100%}}
+
+
+/* Strategy-to-paper manual approval bridge */
+.strategy-paper-bridge{border:1px solid #395574;border-radius:12px;padding:18px;background:#0d1b2d}
+.strategy-paper-bridge .panel-heading{display:flex;justify-content:space-between;align-items:flex-end;gap:12px}
+.strategy-paper-bridge .replay-grid{grid-template-columns:repeat(4,minmax(0,1fr))}
+.strategy-paper-bridge .contract-select-label{grid-column:span 2}
+.strategy-paper-bridge .replay-grid button{align-self:end;min-height:40px}
+.strategy-paper-bridge .contract-detail-strip{line-height:1.5}
+@media(max-width:700px){.strategy-paper-bridge .replay-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:460px){.strategy-paper-bridge{padding:14px}.strategy-paper-bridge .replay-grid{grid-template-columns:1fr}.strategy-paper-bridge .contract-select-label{grid-column:auto}.strategy-paper-bridge .panel-heading{align-items:flex-start;flex-direction:column}}
