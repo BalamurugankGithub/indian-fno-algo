@@ -6,7 +6,7 @@ import psycopg
 import pytest
 
 from app.contracts.market_data import Candle
-from app.contracts.paper_trading import PaperAccountCreate, PaperEntryOrderRequest, PaperExitOrderRequest
+from app.contracts.paper_trading import PaperAccountCreate, PaperEntryOrderRequest, PaperExitOrderRequest, PaperRiskPreviewRequest
 from app.contracts.strategy_signals import StrategySignalRequest
 from app.strategies.ema_crossover import generate_ema_crossover_signals
 from app.storage.paper_trading import PaperTradingRepository
@@ -481,3 +481,41 @@ def test_scheduled_entry_ignores_same_timestamp_candle_from_wrong_interval(repos
 
     exact_interval = repository.process_candle(ACCOUNT_ID, candle(1, interval="5m"), enabled)
     assert order["order_id"] in exact_interval["filled_order_ids"]
+
+
+
+def test_inactive_contract_is_rejected_by_paper_preview_and_entry(repository):
+    enabled = get_enabled_underlyings()
+    with psycopg.connect(DATABASE_URL) as connection:
+        connection.execute("UPDATE instruments SET is_active = FALSE WHERE instrument_id = %s", (CONTRACT_ID,))
+
+    preview = PaperRiskPreviewRequest(
+        account_id=ACCOUNT_ID,
+        contract_id=CONTRACT_ID,
+        lots=1,
+        entry_price=Decimal("100"),
+        stop_loss_price=Decimal("90"),
+        target_price=Decimal("120"),
+    )
+    with pytest.raises(ValueError, match="inactive"):
+        repository.preview_entry(preview, enabled)
+
+    entry = PaperEntryOrderRequest(
+        account_id=ACCOUNT_ID,
+        client_order_id="inactive-contract-entry",
+        contract_id=CONTRACT_ID,
+        lots=1,
+        stop_loss_price=Decimal("90"),
+        target_price=Decimal("120"),
+    )
+    with pytest.raises(ValueError, match="inactive"):
+        repository.submit_entry(entry, enabled)
+
+
+def test_inactive_contract_cannot_process_paper_candles(repository):
+    enabled = get_enabled_underlyings()
+    with psycopg.connect(DATABASE_URL) as connection:
+        connection.execute("UPDATE instruments SET is_active = FALSE WHERE instrument_id = %s", (CONTRACT_ID,))
+
+    with pytest.raises(ValueError, match="active registered contract"):
+        repository.process_candle(ACCOUNT_ID, candle(0), enabled)
