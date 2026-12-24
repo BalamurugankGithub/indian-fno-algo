@@ -48,7 +48,7 @@ export default function StrategyPaperBridge({ accountId, onRefresh }: { accountI
   const [notice, setNotice] = useState("");
 
   const instrumentId = `NSE:${underlying}:INDEX`;
-  const selectedSignal = useMemo(() => signals[Number(signalIndex)] ?? null, [signals, signalIndex]);
+  const selectedSignal = useMemo(() => signalIndex === "" ? null : signals[Number(signalIndex)] ?? null, [signals, signalIndex]);
   const selectedContract = useMemo(() => contracts.find(c => c.instrument_id === contractId) ?? null, [contracts, contractId]);
 
   useEffect(() => {
