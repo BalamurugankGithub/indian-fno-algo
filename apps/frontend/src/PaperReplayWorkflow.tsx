@@ -112,7 +112,7 @@ export default function PaperReplayWorkflow({ accountId, onRefresh }: Props) {
     setWorking(true); setError(""); setMessage(""); setRiskPreview(null);
     try {
       const market = await verifyContractCandles();
-      const latestClose = market.candles[market.candles.length - 1]?.close;
+      const latestClose = market.candles[0]?.open;
       if (!latestClose) throw new Error("The selected contract has no usable closing price for a risk estimate.");
       const preflight = await request<RiskPreview>("/api/v1/paper/orders/preview", {
         method: "POST", headers: { "Content-Type": "application/json" },
