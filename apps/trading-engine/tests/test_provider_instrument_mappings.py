@@ -63,8 +63,8 @@ def test_provider_mapping_accepts_provider_specific_opaque_identifiers(connectio
 
 
 def test_provider_mapping_rejects_blank_identifiers(connection):
-    with connection.transaction():
-        with pytest.raises(psycopg.errors.CheckViolation):
+    with pytest.raises(psycopg.errors.CheckViolation):
+        with connection.transaction():
             connection.execute(
                 """
                 INSERT INTO provider_instrument_mappings (
