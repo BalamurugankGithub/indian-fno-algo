@@ -92,6 +92,17 @@ class PaperTradingRepository:
                 raise ValueError("Paper trading currently supports long option contracts only")
             if contract.underlying_symbol not in enabled:
                 raise ValueError("Contract underlying is not enabled")
+            open_position = connection.execute(
+                "SELECT 1 FROM paper_positions WHERE account_id = %s AND contract_id = %s AND status = 'OPEN'",
+                (request.account_id, request.contract_id),
+            ).fetchone()
+            if open_position:
+                return {
+                    "allowed": False, "reason": "POSITION_ALREADY_OPEN",
+                    "account_id": request.account_id, "contract_id": request.contract_id,
+                    "requested_lots": request.lots, "execution_mode": "PAPER_ONLY",
+                    "note": "A paper position is already open for this contract.",
+                }
 
             local_day = datetime.now(IST).date()
             daily = connection.execute(
@@ -109,6 +120,15 @@ class PaperTradingRepository:
             ).fetchone()
 
             estimated_entry = _fill_price(request.entry_price, "BUY", account["slippage_bps"])
+            if request.stop_loss_price >= estimated_entry or request.target_price <= estimated_entry:
+                return {
+                    "allowed": False, "reason": "STOP_TARGET_NOT_VALID_AT_ESTIMATED_FILL",
+                    "account_id": request.account_id, "contract_id": request.contract_id,
+                    "requested_lots": request.lots,
+                    "estimated_entry_price": str(estimated_entry),
+                    "execution_mode": "PAPER_ONLY",
+                    "note": "Stop and target must remain on the correct side of the estimated entry after slippage.",
+                }
             cost_model = self._account_cost_model(account)
             estimated_cost_per_lot = (
                 _order_costs(estimated_entry, contract.lot_size, "BUY", type("Costs", (), cost_model)())
