@@ -7,6 +7,7 @@ type SignalResponse = { count: number; signals: Signal[] };
 type Contract = { instrument_id: string; trading_symbol: string; underlying_symbol: string; expiry_date: string; strike_price: string; option_type: "CE" | "PE"; lot_size: number; tick_size: string; is_active: boolean };
 type ContractResponse = { contracts: Contract[] };
 type Preview = { allowed: boolean; reason?: string | null; estimated_entry_price?: string; estimated_debit?: string; available_cash?: string; risk_check?: { estimated_loss_at_stop?: string; risk_percent_of_capital?: string; lots?: number }; note: string; execution_mode: string };
+type Position = { position_id: string; contract_id: string; lots: number; quantity: number; entry_price: string; stop_loss_price: string; target_price: string; open_risk: string; opened_at: string; status: string };
 
 async function api<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(path, init);
@@ -26,7 +27,7 @@ function money(value?: string) {
   return Number.isFinite(n) ? n.toLocaleString("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 2 }) : "—";
 }
 
-export default function StrategyPaperBridge({ accountId, onRefresh }: { accountId: string; onRefresh: () => void }) {
+export default function StrategyPaperBridge({ accountId, onRefresh, positions, pendingExitContractIds }: { accountId: string; onRefresh: () => void; positions: Position[]; pendingExitContractIds: string[] }) {
   const [underlying, setUnderlying] = useState("NIFTY");
   const [interval, setInterval] = useState("5m");
   const [fast, setFast] = useState(9);
@@ -34,6 +35,9 @@ export default function StrategyPaperBridge({ accountId, onRefresh }: { accountI
   const [from, setFrom] = useState(() => localInput(new Date(Date.now() - 5 * 86400000)));
   const [to, setTo] = useState(() => localInput(new Date()));
   const [signals, setSignals] = useState<Signal[]>([]);
+  const [exitSignals, setExitSignals] = useState<Signal[]>([]);
+  const [exitSignalIndex, setExitSignalIndex] = useState("");
+  const [exitPositionId, setExitPositionId] = useState("");
   const [contracts, setContracts] = useState<Contract[]>([]);
   const [signalIndex, setSignalIndex] = useState("");
   const [contractId, setContractId] = useState("");
@@ -50,10 +54,13 @@ export default function StrategyPaperBridge({ accountId, onRefresh }: { accountI
   const instrumentId = `NSE:${underlying}:INDEX`;
   const selectedSignal = useMemo(() => signalIndex === "" ? null : signals[Number(signalIndex)] ?? null, [signals, signalIndex]);
   const selectedContract = useMemo(() => contracts.find(c => c.instrument_id === contractId) ?? null, [contracts, contractId]);
+  const selectedExitSignal = useMemo(() => exitSignalIndex === "" ? null : exitSignals[Number(exitSignalIndex)] ?? null, [exitSignals, exitSignalIndex]);
+  const selectedExitPosition = useMemo(() => positions.find(p => p.position_id === exitPositionId) ?? null, [positions, exitPositionId]);
+  const exitEligiblePositions = positions.filter(p => contracts.some(c => c.instrument_id === p.contract_id));
 
   useEffect(() => {
     let active = true;
-    setContracts([]); setContractId("");
+    setContracts([]); setContractId(""); setExitPositionId("");
     api<ContractResponse>(`/api/v1/contracts?${new URLSearchParams({ underlying, instrument_type: "OPTION" })}`)
       .then(r => { if (active) setContracts(r.contracts.filter(c => c.is_active)); })
       .catch(e => { if (active) setError(e instanceof Error ? e.message : "Contract lookup failed."); });
@@ -61,7 +68,7 @@ export default function StrategyPaperBridge({ accountId, onRefresh }: { accountI
   }, [underlying]);
 
   async function generateSignals() {
-    setBusy(true); setError(""); setNotice(""); setSignals([]); setSignalIndex(""); setPreview(null);
+    setBusy(true); setError(""); setNotice(""); setSignals([]); setExitSignals([]); setSignalIndex(""); setExitSignalIndex(""); setExitPositionId(""); setPreview(null);
     try {
       if (fast < 2 || slow < 3 || fast >= slow) throw new Error("Fast EMA must be at least 2 and lower than slow EMA.");
       const query = new URLSearchParams({ instrument_id: instrumentId, interval, start: new Date(from).toISOString(), end: new Date(to).toISOString(), limit: "50000" });
@@ -72,8 +79,10 @@ export default function StrategyPaperBridge({ accountId, onRefresh }: { accountI
         body: JSON.stringify({ instrument_id: instrumentId, interval, candles: market.candles, fast_period: fast, slow_period: slow }),
       });
       const entries = result.signals.filter(s => s.action === "ENTER_LONG" && s.earliest_execution_timestamp);
+      const exits = result.signals.filter(s => s.action === "EXIT_LONG" && s.earliest_execution_timestamp);
       setSignals(entries);
-      setNotice(`Found ${entries.length} confirmed long-entry signal(s). Select one to continue; option contracts are never inferred from the index signal.`);
+      setExitSignals(exits);
+      setNotice(`Found ${entries.length} confirmed entry signal(s) and ${exits.length} confirmed exit signal(s). Contract selection and approval remain manual.`);
     } catch (e) { setError(e instanceof Error ? e.message : "Signal generation failed."); }
     finally { setBusy(false); }
   }
@@ -129,6 +138,29 @@ export default function StrategyPaperBridge({ accountId, onRefresh }: { accountI
     finally { setBusy(false); }
   }
 
+  async function queueStrategyExit() {
+    setBusy(true); setError(""); setNotice("");
+    try {
+      if (!selectedExitSignal || !selectedExitPosition) throw new Error("Select a confirmed EXIT_LONG signal and an open paper position.");
+      if (pendingExitContractIds.includes(selectedExitPosition.contract_id)) throw new Error("A paper exit is already pending for this contract. Refresh the account before trying again.");
+      if (!contracts.some(c => c.instrument_id === selectedExitPosition.contract_id)) throw new Error("The selected position's contract is not in the active registered-contract list for this underlying.");
+      const start = new Date(selectedExitSignal.earliest_execution_timestamp!);
+      const end = new Date(to);
+      if (start >= end) throw new Error("The exit signal has no eligible historical execution window in the selected range.");
+      const query = new URLSearchParams({ instrument_id: selectedExitPosition.contract_id, interval, start: start.toISOString(), end: end.toISOString(), limit: "50000" });
+      const market = await api<CandleResponse>(`/api/v1/market-data/candles?${query}`);
+      const candle = market.candles.find(item => new Date(item.timestamp).getTime() === start.getTime());
+      if (!candle) throw new Error("No option candle exists at the exact next-candle exit timestamp. Exit candidate blocked; import the matching contract candle.");
+      const order = await api<{ status: string; order_id: string; idempotent_replay?: boolean }>("/api/v1/paper/orders/exit", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ account_id: accountId, client_order_id: `strategy-paper-exit-${crypto.randomUUID()}`, position_id: selectedExitPosition.position_id }),
+      });
+      setNotice(`Manually approved EMA exit queued: ${order.order_id} (${order.status}). Exact option candle open ${money(candle.open)} at ${new Date(candle.timestamp).toLocaleString("en-IN")}. It will fill only when this contract is replayed; no broker order is sent.`);
+      onRefresh();
+    } catch (e) { setError(e instanceof Error ? e.message : "Paper exit submission failed."); }
+    finally { setBusy(false); }
+  }
+
   const valid = selectedSignal && selectedContract && Number.isInteger(Number(lots)) && Number(lots) > 0 && Number(lots) <= 1000
     && Number(stop) > 0 && Number(target) > Number(stop) && Number(referencePrice) > Number(stop) && Number(target) > Number(referencePrice);
 
@@ -136,8 +168,8 @@ export default function StrategyPaperBridge({ accountId, onRefresh }: { accountI
     <div className="panel-heading"><div><span className="eyebrow">MANUAL STRATEGY APPROVAL</span><h3>Signal-to-paper candidate</h3></div><span className="muted tiny">Paper only · manual approval</span></div>
     <p className="muted tiny">Signals use stored underlying-index candles. You must choose the option contract yourself. The bridge requires an actual option candle at the exact next-candle eligibility time and uses its open as the fill estimate; no later candle or index price is substituted.</p>
     <div className="replay-grid">
-      <label>Underlying<select value={underlying} onChange={e => { setUnderlying(e.target.value); setSignals([]); setPreview(null); }}><option value="NIFTY">NIFTY</option><option value="BANKNIFTY">BANKNIFTY</option></select></label>
-      <label>Interval<select value={interval} onChange={e => { setInterval(e.target.value); setSignals([]); setPreview(null); }}><option>1m</option><option>3m</option><option>5m</option><option>15m</option><option>30m</option><option>1h</option><option>1d</option></select></label>
+      <label>Underlying<select value={underlying} onChange={e => { setUnderlying(e.target.value); setSignals([]); setExitSignals([]); setExitSignalIndex(""); setExitPositionId(""); setPreview(null); }}><option value="NIFTY">NIFTY</option><option value="BANKNIFTY">BANKNIFTY</option></select></label>
+      <label>Interval<select value={interval} onChange={e => { setInterval(e.target.value); setSignals([]); setExitSignals([]); setExitSignalIndex(""); setExitPositionId(""); setPreview(null); }}><option>1m</option><option>3m</option><option>5m</option><option>15m</option><option>30m</option><option>1h</option><option>1d</option></select></label>
       <label>Fast EMA<input type="number" min="2" value={fast} onChange={e => setFast(Number(e.target.value))}/></label>
       <label>Slow EMA<input type="number" min="3" value={slow} onChange={e => setSlow(Number(e.target.value))}/></label>
       <label>From<input type="datetime-local" value={from} onChange={e => setFrom(e.target.value)}/></label>
@@ -151,6 +183,12 @@ export default function StrategyPaperBridge({ accountId, onRefresh }: { accountI
       <label>Stop-loss<input type="number" min="0.01" step="0.05" value={stop} onChange={e => { setStop(e.target.value); setPreview(null); }}/></label>
       <label>Target<input type="number" min="0.01" step="0.05" value={target} onChange={e => { setTarget(e.target.value); setPreview(null); }}/></label>
     </div>}
+    {exitSignals.length > 0 && <div className="replay-grid strategy-exit-grid">
+      <label className="contract-select-label">Confirmed EXIT_LONG signal<select value={exitSignalIndex} onChange={e => setExitSignalIndex(e.target.value)}><option value="">Select exit signal</option>{exitSignals.map((s,i) => <option key={s.signal_timestamp} value={String(i)}>{new Date(s.signal_timestamp).toLocaleString("en-IN")} · eligible {new Date(s.earliest_execution_timestamp!).toLocaleString("en-IN")}</option>)}</select></label>
+      <label className="contract-select-label">Open paper position<select value={exitPositionId} onChange={e => setExitPositionId(e.target.value)}><option value="">Select position to exit</option>{exitEligiblePositions.map(p => <option key={p.position_id} value={p.position_id}>{p.contract_id} · {p.lots} lot(s) · opened {new Date(p.opened_at).toLocaleString("en-IN")}</option>)}</select></label>
+      <button className="refresh-button" disabled={busy || !selectedExitSignal || !selectedExitPosition || pendingExitContractIds.includes(selectedExitPosition.contract_id)} onClick={() => void queueStrategyExit()}>{busy ? "Processing…" : pendingExitContractIds.includes(selectedExitPosition?.contract_id ?? "") ? "Exit already pending" : "Approve & queue paper exit"}</button>
+      {exitEligiblePositions.length === 0 && <p className="muted tiny">No open positions with an active registered contract are available for this underlying.</p>}
+    </div>}
     {referencePrice && <p className="muted tiny">Option eligible-candle open: {money(referencePrice)} at {new Date(referenceTime).toLocaleString("en-IN")} (exact next-candle open; estimate only).</p>}
     {signals.length > 0 && <div className="replay-actions">
       <button className="refresh-button secondary-action" disabled={busy || !selectedSignal || !selectedContract || !Number.isInteger(Number(lots)) || Number(lots) < 1 || Number(stop) <= 0 || Number(target) <= Number(stop)} onClick={() => void runPreflight()}>{busy ? "Checking…" : "Run risk preflight"}</button>
@@ -159,6 +197,6 @@ export default function StrategyPaperBridge({ accountId, onRefresh }: { accountI
     {error && <div className="notice paper-error" role="alert">{error}</div>}
     {notice && <p className="explorer-feedback" role="status">{notice}</p>}
     {preview && <div className="contract-detail-strip"><strong>{preview.allowed ? "PREFLIGHT PASSED" : "PREFLIGHT BLOCKED"}</strong><span>Estimated debit: {money(preview.estimated_debit)}</span><span>Available cash: {money(preview.available_cash)}</span><span>Estimated stop loss: {money(preview.risk_check?.estimated_loss_at_stop)}</span><span>{preview.note}</span></div>}
-    <p className="paper-safety"><strong>Safety:</strong> This action only queues a simulated long-option order. It does not execute a broker order. Actual next-candle fill price and account risk are checked again by the paper engine.</p>
+    <p className="paper-safety"><strong>Safety:</strong> Entry and exit approvals only queue simulated paper orders. They never execute broker orders. Entry risk is checked again at fill time; exits require an exact option candle and fill only during replay.</p>
   </div>;
 }
