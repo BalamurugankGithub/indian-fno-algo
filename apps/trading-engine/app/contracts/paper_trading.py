@@ -50,6 +50,21 @@ class PaperEntryOrderRequest(BaseModel):
         return self
 
 
+class PaperRiskPreviewRequest(BaseModel):
+    account_id: str = Field(min_length=1, max_length=64)
+    contract_id: str = Field(min_length=1, max_length=100)
+    lots: int = Field(ge=1, le=1000)
+    entry_price: Decimal = Field(gt=0)
+    stop_loss_price: Decimal = Field(gt=0)
+    target_price: Decimal = Field(gt=0)
+
+    @model_validator(mode="after")
+    def validate_levels(self):
+        if not self.stop_loss_price < self.entry_price < self.target_price:
+            raise ValueError("Long-option levels must satisfy stop_loss < entry < target")
+        return self
+
+
 class PaperExitOrderRequest(BaseModel):
     account_id: str = Field(min_length=1, max_length=64)
     client_order_id: str = Field(min_length=1, max_length=100)
