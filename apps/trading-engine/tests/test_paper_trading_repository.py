@@ -251,3 +251,76 @@ def test_distinct_client_order_cannot_queue_duplicate_pending_entry_for_contract
         if order["side"] == "BUY" and order["status"] == "PENDING"
     ]
     assert len(pending_buys) == 1
+
+
+
+def test_scheduled_entry_waits_for_exact_eligible_contract_candle(repository):
+    enabled = get_enabled_underlyings()
+    eligible = candle(1).timestamp
+    order = repository.submit_entry(PaperEntryOrderRequest(
+        account_id=ACCOUNT_ID,
+        client_order_id="scheduled-entry",
+        contract_id=CONTRACT_ID,
+        lots=1,
+        stop_loss_price=Decimal("90"),
+        target_price=Decimal("120"),
+        execution_timestamp=eligible,
+    ), enabled)
+
+    before = repository.process_candle(ACCOUNT_ID, candle(0), enabled)
+    assert order["order_id"] not in before["filled_order_ids"]
+    assert repository.list_orders(ACCOUNT_ID)[0]["status"] == "PENDING"
+
+    exact = repository.process_candle(ACCOUNT_ID, candle(1), enabled)
+    assert order["order_id"] in exact["filled_order_ids"]
+    assert repository.list_positions(ACCOUNT_ID)[0]["opened_at"] == eligible
+
+
+def test_scheduled_entry_is_rejected_if_exact_eligible_candle_was_missed(repository):
+    enabled = get_enabled_underlyings()
+    order = repository.submit_entry(PaperEntryOrderRequest(
+        account_id=ACCOUNT_ID,
+        client_order_id="missed-scheduled-entry",
+        contract_id=CONTRACT_ID,
+        lots=1,
+        stop_loss_price=Decimal("90"),
+        target_price=Decimal("120"),
+        execution_timestamp=candle(1).timestamp,
+    ), enabled)
+
+    result = repository.process_candle(ACCOUNT_ID, candle(2), enabled)
+    assert order["order_id"] not in result["filled_order_ids"]
+    assert result["rejected_orders"] == [{
+        "order_id": order["order_id"],
+        "reason": "MISSED_ELIGIBLE_CANDLE",
+    }]
+    assert repository.list_positions(ACCOUNT_ID) == []
+
+
+def test_scheduled_manual_exit_waits_for_exact_eligible_contract_candle(repository):
+    enabled = get_enabled_underlyings()
+    repository.submit_entry(PaperEntryOrderRequest(
+        account_id=ACCOUNT_ID,
+        client_order_id="scheduled-exit-entry",
+        contract_id=CONTRACT_ID,
+        lots=1,
+        stop_loss_price=Decimal("90"),
+        target_price=Decimal("120"),
+    ), enabled)
+    repository.process_candle(ACCOUNT_ID, candle(0), enabled)
+    position = repository.list_positions(ACCOUNT_ID)[0]
+    eligible = candle(2).timestamp
+    exit_order = repository.submit_exit(PaperExitOrderRequest(
+        account_id=ACCOUNT_ID,
+        client_order_id="scheduled-exit",
+        position_id=str(position["position_id"]),
+        execution_timestamp=eligible,
+    ))
+
+    before = repository.process_candle(ACCOUNT_ID, candle(1), enabled)
+    assert exit_order["order_id"] not in before["filled_order_ids"]
+    assert repository.list_positions(ACCOUNT_ID)[0]["status"] == "OPEN"
+
+    exact = repository.process_candle(ACCOUNT_ID, candle(2), enabled)
+    assert exit_order["order_id"] in exact["filled_order_ids"]
+    assert repository.list_positions(ACCOUNT_ID) == []
