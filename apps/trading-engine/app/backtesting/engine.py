@@ -81,7 +81,6 @@ def run_ema_crossover_backtest(candles: list[Candle], request: BacktestRequest) 
             "net_pnl": str(net),
             "exit_reason": reason,
         })
-        equity_curve.append({"timestamp": candles[index].timestamp, "equity": str(cash)})
         position = None
 
     for index, candle in enumerate(candles):
@@ -143,8 +142,18 @@ def run_ema_crossover_backtest(candles: list[Candle], request: BacktestRequest) 
                     if should_exit:
                         pending_action = "EXIT"
 
+        # Mark equity to market at each completed candle close so drawdown
+        # includes unrealized losses, not only losses realized on exit.
+        unrealized = ZERO
+        if position is not None:
+            direction_sign = Decimal("1") if position["direction"] == "LONG" else Decimal("-1")
+            unrealized = (candle.close - position["entry_price"]) * cfg.quantity * direction_sign
+        equity_curve.append({"timestamp": candle.timestamp, "equity": str(cash + unrealized)})
+
     if position is not None:
         close_position(len(candles) - 1, candles[-1].close, "END_OF_DATA")
+        # Replace the final mark-to-market point with the actual liquidation equity.
+        equity_curve[-1]["equity"] = str(cash)
 
     wins = [Decimal(t["net_pnl"]) for t in trades if Decimal(t["net_pnl"]) > ZERO]
     losses = [Decimal(t["net_pnl"]) for t in trades if Decimal(t["net_pnl"]) < ZERO]
