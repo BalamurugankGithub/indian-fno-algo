@@ -53,3 +53,14 @@ def test_rejects_insufficient_history():
     import pytest
     with pytest.raises(ValueError, match="insufficient candles"):
         run_ema_crossover_backtest(candles_from_closes([10, 11, 12]), request())
+
+
+def test_max_drawdown_includes_unrealized_intratrade_losses_and_curve_has_one_point_per_candle():
+    candles = candles_from_closes([10, 9, 8, 9, 11, 12, 8, 13])
+    candles[6] = candles[6].model_copy(update={"low": Decimal("7")})
+    result = run_ema_crossover_backtest(candles, request())
+
+    assert Decimal(result["summary"]["net_pnl"]) > 0
+    assert Decimal(result["summary"]["max_drawdown"]) > 0
+    assert len(result["equity_curve"]) == len(candles)
+    assert result["equity_curve"][-1]["equity"] == result["summary"]["ending_equity"]
