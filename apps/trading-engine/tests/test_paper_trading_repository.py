@@ -54,7 +54,7 @@ def repository():
         connection.execute("DELETE FROM instruments WHERE instrument_id = %s", (CONTRACT_ID,))
 
 
-def candle(at_minute: int, *, low="99", high="101", open_price="100") -> Candle:
+def candle(at_minute: int, *, low="99", high="101", open_price="100", close_price="100") -> Candle:
     return Candle(
         instrument_id=CONTRACT_ID,
         interval="5m",
@@ -62,7 +62,7 @@ def candle(at_minute: int, *, low="99", high="101", open_price="100") -> Candle:
         open=Decimal(open_price),
         high=Decimal(high),
         low=Decimal(low),
-        close=Decimal("100"),
+        close=Decimal(close_price),
         volume=1000,
         source="SIMULATED",
     )
@@ -146,3 +146,73 @@ def test_duplicate_pending_exit_for_position_reuses_existing_order(repository):
         if order["side"] == "SELL" and order["status"] == "PENDING"
     ]
     assert len(pending_sells) == 1
+
+
+def test_complete_manual_entry_and_exit_lifecycle_reconciles_paper_ledger(repository):
+    enabled = get_enabled_underlyings()
+
+    # A user-approved entry is queued, then filled only when the exact contract
+    # candle is processed. The newly opened position is not stopped on its entry bar.
+    entry = repository.submit_entry(PaperEntryOrderRequest(
+        account_id=ACCOUNT_ID,
+        client_order_id="lifecycle-entry",
+        contract_id=CONTRACT_ID,
+        lots=1,
+        stop_loss_price=Decimal("90"),
+        target_price=Decimal("120"),
+    ), enabled)
+    assert entry["status"] == "PENDING"
+
+    entry_fill = repository.process_candle(ACCOUNT_ID, candle(0), enabled)
+    assert entry["order_id"] in entry_fill["filled_order_ids"]
+    assert entry_fill["rejected_orders"] == []
+    positions = repository.list_positions(ACCOUNT_ID)
+    assert len(positions) == 1
+    position = positions[0]
+    assert position["status"] == "OPEN"
+    assert position["quantity"] == 25
+
+    # A separately approved manual exit is queued; it does not fill until a
+    # later candle for the same registered option contract is replayed.
+    exit_order = repository.submit_exit(PaperExitOrderRequest(
+        account_id=ACCOUNT_ID,
+        client_order_id="lifecycle-exit",
+        position_id=str(position["position_id"]),
+    ))
+    assert exit_order["status"] == "PENDING"
+    assert repository.list_positions(ACCOUNT_ID)[0]["status"] == "OPEN"
+
+    exit_fill = repository.process_candle(
+        ACCOUNT_ID,
+        candle(1, low="108", high="112", open_price="110", close_price="111"),
+        enabled,
+    )
+    assert exit_order["order_id"] in exit_fill["filled_order_ids"]
+    assert exit_fill["rejected_orders"] == []
+    assert exit_fill["automatic_exit_order_ids"] == []
+
+    assert repository.list_positions(ACCOUNT_ID) == []
+    closed_positions = repository.list_positions(ACCOUNT_ID, open_only=False)
+    assert len(closed_positions) == 1
+    assert closed_positions[0]["status"] == "CLOSED"
+
+    orders = repository.list_orders(ACCOUNT_ID)
+    lifecycle_orders = {
+        order["client_order_id"]: order
+        for order in orders
+        if order["client_order_id"] in {"lifecycle-entry", "lifecycle-exit"}
+    }
+    assert lifecycle_orders["lifecycle-entry"]["status"] == "FILLED"
+    assert lifecycle_orders["lifecycle-exit"]["status"] == "FILLED"
+    assert lifecycle_orders["lifecycle-entry"]["fill_timestamp"] < lifecycle_orders["lifecycle-exit"]["fill_timestamp"]
+
+    trades = [
+        trade for trade in repository.list_trades(ACCOUNT_ID)
+        if str(trade["position_id"]) == str(position["position_id"])
+    ]
+    assert [trade["side"] for trade in sorted(trades, key=lambda item: item["traded_at"])] == ["BUY", "SELL"]
+    assert all(trade["realized_pnl"] is not None for trade in trades if trade["side"] == "SELL")
+    summary = repository.account_summary(ACCOUNT_ID)
+    assert summary["open_positions"] == 0
+    assert summary["total_orders"] == 2
+    assert Decimal(summary["available_cash"]) > Decimal("0")
