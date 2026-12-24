@@ -283,7 +283,11 @@ def test_ema_signal_to_paper_entry_exit_reconciles_costs_and_cash(repository):
         execution_interval="5m",
     ))
     assert exit_order["status"] == "PENDING"
-    exit_result = repository.process_candle(ACCOUNT_ID, candle(exit_index, open_price="110"), enabled)
+    exit_result = repository.process_candle(
+        ACCOUNT_ID,
+        candle(exit_index, low="109", high="111", open_price="110", close_price="110"),
+        enabled,
+    )
     assert exit_order["order_id"] in exit_result["filled_order_ids"]
     assert repository.list_positions(ACCOUNT_ID) == []
 
