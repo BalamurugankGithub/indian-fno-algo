@@ -112,7 +112,7 @@ def test_paper_entry_rejects_timezone_naive_execution_timestamp():
 def test_paper_entry_passes_scheduled_execution_metadata_to_repository(monkeypatch):
     class FakeRepository:
         def submit_entry(self, request, enabled_underlyings):
-            assert request.execution_timestamp.isoformat() == "2027-01-04T03:50:00+00:00"
+            assert request.execution_timestamp.isoformat() == "2027-01-04T09:20:00+05:30"
             assert request.execution_interval.value == "5m"
             return {"order_id": "paper-order-1", "status": "PENDING"}
 
@@ -134,7 +134,7 @@ def test_paper_entry_passes_scheduled_execution_metadata_to_repository(monkeypat
 def test_paper_exit_passes_scheduled_execution_metadata_to_repository(monkeypatch):
     class FakeRepository:
         def submit_exit(self, request):
-            assert request.execution_timestamp.isoformat() == "2027-01-04T03:50:00+00:00"
+            assert request.execution_timestamp.isoformat() == "2027-01-04T09:20:00+05:30"
             assert request.execution_interval.value == "5m"
             return {"order_id": "paper-exit-1", "status": "PENDING"}
 
