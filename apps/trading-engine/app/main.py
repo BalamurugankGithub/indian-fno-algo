@@ -298,7 +298,7 @@ def preview_paper_entry(request: PaperRiskPreviewRequest) -> dict:
 
 @app.post("/api/v1/paper/orders/entry")
 def submit_paper_entry(request: PaperEntryOrderRequest) -> dict:
-    """Queue a simulated long-option entry for the next processed candle."""
+    """Queue a simulated long-option entry; optionally require an exact eligible candle timestamp."""
     try:
         return PaperTradingRepository().submit_entry(request, get_enabled_underlyings())
     except ValueError as exc:
@@ -311,7 +311,7 @@ def submit_paper_entry(request: PaperEntryOrderRequest) -> dict:
 
 @app.post("/api/v1/paper/orders/exit")
 def submit_paper_exit(request: PaperExitOrderRequest) -> dict:
-    """Queue a simulated position exit for the next processed candle."""
+    """Queue a simulated position exit; optionally require an exact eligible candle timestamp."""
     try:
         return PaperTradingRepository().submit_exit(request)
     except ValueError as exc:
