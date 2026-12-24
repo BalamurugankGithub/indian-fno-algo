@@ -130,7 +130,7 @@ export default function StrategyPaperBridge({ accountId, onRefresh, positions, p
       if (!current.allowed) throw new Error(`Risk preflight blocked: ${current.reason ?? "risk limits not satisfied"}`);
       const order = await api<{ status: string; order_id: string }>("/api/v1/paper/orders/entry", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ account_id: accountId, client_order_id: `strategy-paper-${crypto.randomUUID()}`, contract_id: contractId, lots: Number(lots), stop_loss_price: stop, target_price: target }),
+        body: JSON.stringify({ account_id: accountId, client_order_id: `strategy-paper-${crypto.randomUUID()}`, contract_id: contractId, lots: Number(lots), stop_loss_price: stop, target_price: target, execution_timestamp: selectedSignal!.earliest_execution_timestamp }),
       });
       setNotice(`Explicitly approved paper order ${order.order_id}: ${order.status}. It remains pending until a later replay candle; fill-time risk checks can still reject it.`);
       onRefresh();
@@ -153,7 +153,7 @@ export default function StrategyPaperBridge({ accountId, onRefresh, positions, p
       if (!candle) throw new Error("No option candle exists at the exact next-candle exit timestamp. Exit candidate blocked; import the matching contract candle.");
       const order = await api<{ status: string; order_id: string; idempotent_replay?: boolean }>("/api/v1/paper/orders/exit", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ account_id: accountId, client_order_id: `strategy-paper-exit-${crypto.randomUUID()}`, position_id: selectedExitPosition.position_id }),
+        body: JSON.stringify({ account_id: accountId, client_order_id: `strategy-paper-exit-${crypto.randomUUID()}`, position_id: selectedExitPosition.position_id, execution_timestamp: selectedExitSignal.earliest_execution_timestamp }),
       });
       setNotice(`Manually approved EMA exit queued: ${order.order_id} (${order.status}). Exact option candle open ${money(candle.open)} at ${new Date(candle.timestamp).toLocaleString("en-IN")}. It will fill only when this contract is replayed; no broker order is sent.`);
       onRefresh();
