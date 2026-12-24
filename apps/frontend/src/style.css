@@ -149,3 +149,40 @@ footer strong{color:#e7edf7}
 .secondary-action{background:#263a55;border-color:#3b5475}
 @media(max-width:760px){.contract-selection-grid{grid-template-columns:1fr 1fr}.contract-select-label{grid-column:1/-1}}
 @media(max-width:480px){.contract-selection-grid{grid-template-columns:1fr}.contract-select-label{grid-column:auto}.replay-actions{flex-direction:column}.replay-actions button{width:100%}}
+
+
+.strategy-candidate {
+  margin-top: 1.25rem;
+  padding: 1rem;
+  border: 1px solid var(--border, #334155);
+  border-radius: 12px;
+  background: var(--panel-soft, rgba(127, 127, 127, 0.06));
+}
+.strategy-candidate .replay-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 0.8rem;
+}
+.strategy-candidate label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  font-size: 0.82rem;
+}
+.strategy-candidate input,
+.strategy-candidate select {
+  width: 100%;
+  min-width: 0;
+}
+.strategy-candidate .replay-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.65rem;
+  margin-top: 0.9rem;
+}
+.strategy-candidate .paper-safety {
+  margin-top: 0.9rem;
+}
+@media (max-width: 640px) {
+  .strategy-candidate .replay-actions > button { width: 100%; }
+}
