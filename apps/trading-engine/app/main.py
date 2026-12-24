@@ -83,11 +83,12 @@ def list_underlyings() -> dict:
     }
 
 
-def _market_data_provider_registry() -> MarketDataProviderRegistry:
-    """Build the runtime registry for currently implemented providers."""
+def _market_data_replay_provider():
+    """Resolve the configured historical replay adapter through the registry."""
+    provider = PostgresCandleReplayProvider()
     registry = MarketDataProviderRegistry()
-    registry.register(PostgresCandleReplayProvider())
-    return registry
+    registry.register(provider)
+    return registry.get(provider.provider_id)
 
 
 def _enabled_index_ids() -> set[str]:
@@ -366,7 +367,7 @@ def replay_market_data_into_paper_account(request: PaperMarketDataReplayRequest)
     if request.instrument_id not in _allowed_instrument_ids():
         raise HTTPException(status_code=404, detail="Unknown or disabled instrument_id")
     try:
-        provider = _market_data_provider_registry().get("POSTGRES_REPLAY")
+        provider = _market_data_replay_provider()
         repository = PaperTradingRepository()
         processed = []
         for candle in provider.iter_candles(
