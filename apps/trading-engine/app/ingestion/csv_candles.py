@@ -59,6 +59,13 @@ def parse_candle_csv(
             report.errors.append(ImportIssue(code="EMPTY_FILE", message="CSV file is empty or has no header row"))
             return report
 
+        if len(headers) != len(set(headers)):
+            report.errors.append(ImportIssue(
+                code="INVALID_HEADER",
+                message="CSV header contains duplicate column names",
+            ))
+            return report
+
         missing = [column for column in REQUIRED_COLUMNS if column not in headers]
         unexpected = [column for column in headers if column not in REQUIRED_COLUMNS]
         if missing or unexpected:
@@ -94,6 +101,13 @@ def parse_candle_csv(
                     raise ValueError("timestamp must include a timezone offset, for example +05:30 or Z")
                 timestamp = timestamp.astimezone(timezone.utc)
 
+                source = (row.get("source") or "").strip().upper()
+                if source not in {DataSource.FILE_IMPORT.value, DataSource.SIMULATED.value}:
+                    raise ValueError(
+                        "CSV imports must use source FILE_IMPORT or SIMULATED; "
+                        "BROKER and MARKET_DATA_VENDOR provenance cannot be asserted by a file upload"
+                    )
+
                 candle = Candle(
                     instrument_id=instrument_id,
                     interval=(row.get("interval") or "").strip(),
@@ -103,7 +117,7 @@ def parse_candle_csv(
                     low=Decimal((row.get("low") or "").strip()),
                     close=Decimal((row.get("close") or "").strip()),
                     volume=int((row.get("volume") or "").strip()),
-                    source=(row.get("source") or "").strip(),
+                    source=source,
                 )
             except (ValueError, InvalidOperation, ValidationError) as exc:
                 report.rejected_rows += 1
