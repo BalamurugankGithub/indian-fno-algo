@@ -37,3 +37,34 @@ def test_indicator_endpoint_rejects_mixed_instrument_candles():
         "instrument_id": "NSE:NIFTY:INDEX", "interval": "5m", "candles": [data],
     })
     assert response.status_code == 422
+
+
+
+def test_indicator_endpoint_rejects_duplicate_timestamps():
+    first = candle(0, 100)
+    duplicate = candle(0, 101)
+    response = client.post("/api/v1/indicators/calculate", json={
+        "instrument_id": "NSE:NIFTY:INDEX", "interval": "5m",
+        "candles": [first, duplicate],
+    })
+    assert response.status_code == 422
+
+
+def test_indicator_endpoint_rejects_mixed_intervals():
+    first = candle(0, 100)
+    second = candle(1, 101)
+    second["interval"] = "15m"
+    response = client.post("/api/v1/indicators/calculate", json={
+        "instrument_id": "NSE:NIFTY:INDEX", "interval": "5m",
+        "candles": [first, second],
+    })
+    assert response.status_code == 422
+
+
+def test_indicator_endpoint_rejects_duplicate_ema_periods():
+    response = client.post("/api/v1/indicators/calculate", json={
+        "instrument_id": "NSE:NIFTY:INDEX", "interval": "5m",
+        "candles": [candle(0, 100), candle(1, 101)],
+        "ema_periods": [9, 9],
+    })
+    assert response.status_code == 422

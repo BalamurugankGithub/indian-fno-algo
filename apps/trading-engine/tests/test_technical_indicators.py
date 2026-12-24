@@ -74,3 +74,53 @@ def test_calculation_rejects_out_of_order_candles():
     candles = [candle(0, 10, 12, 9, 11), candle(1, 11, 13, 10, 12)]
     with pytest.raises(ValueError, match="strictly ordered"):
         calculate_technical_indicators(list(reversed(candles)), ema_periods=[2])
+
+
+
+def test_ema_period_one_and_insufficient_history():
+    values = [Decimal("10"), Decimal("12")]
+    assert exponential_moving_average(values, 1) == values
+    assert exponential_moving_average(values[:1], 2) == [None]
+
+
+def test_indicator_periods_must_be_positive():
+    with pytest.raises(ValueError, match="period must be at least 1"):
+        exponential_moving_average([Decimal("10")], 0)
+    with pytest.raises(ValueError, match="period must be at least 1"):
+        relative_strength_index([Decimal("10")], 0)
+    with pytest.raises(ValueError, match="period must be at least 1"):
+        average_true_range([], 0)
+
+
+def test_rsi_handles_all_losses_and_wilder_mixed_changes():
+    losses = relative_strength_index(
+        [Decimal("10"), Decimal("9"), Decimal("8"), Decimal("7")], 2
+    )
+    mixed = relative_strength_index(
+        [Decimal("10"), Decimal("8"), Decimal("6"), Decimal("7"), Decimal("9")], 2
+    )
+    assert losses[2:] == [Decimal("0"), Decimal("0")]
+    assert mixed[2] == Decimal("0")
+    assert abs(mixed[3] - (Decimal("100") / Decimal("3"))) < Decimal("1e-25")
+    assert abs(mixed[4] - (Decimal("500") / Decimal("7"))) < Decimal("1e-25")
+
+
+def test_vwap_ignores_zero_volume_until_volume_is_available():
+    candles = [
+        candle(0, 10, 12, 9, 11, volume=0),
+        candle(1, 11, 15, 10, 14, volume=100),
+    ]
+    result = session_volume_weighted_average_price(candles)
+    assert result == [None, Decimal("13")]
+
+
+def test_atr_includes_gaps_from_previous_close():
+    candles = [
+        candle(0, 10, 12, 9, 10),
+        candle(1, 14, 16, 14, 15),
+        candle(2, 16, 18, 15, 17),
+    ]
+    result = average_true_range(candles, 2)
+    assert result[0] is None
+    assert result[1] == Decimal("4.5")
+    assert result[2] == Decimal("3.75")
