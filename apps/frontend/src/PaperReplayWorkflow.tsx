@@ -3,7 +3,7 @@ import { useState } from "react";
 type Props = { accountId: string; onRefresh: () => void };
 type ReplayResult = {
   status: string; provider: string; processed_candles: number;
-  execution_mode: string; results: Array<{ result: { filled?: string[]; rejected?: Array<{ order_id: string; reason: string }>; auto_exits?: string[] } }>;
+  execution_mode: string; results: Array<{ result: { filled_order_ids?: string[]; rejected_orders?: Array<{ order_id: string; reason: string }>; automatic_exit_order_ids?: string[] } }>;
 };
 
 async function post<T>(path: string, payload: unknown): Promise<T> {
@@ -62,9 +62,9 @@ export default function PaperReplayWorkflow({ accountId, onRefresh }: Props) {
         end: utc(end),
         limit: 50000,
       });
-      const fills = result.results.reduce((sum, item) => sum + (item.result.filled?.length ?? 0), 0);
-      const rejects = result.results.reduce((sum, item) => sum + (item.result.rejected?.length ?? 0), 0);
-      const exits = result.results.reduce((sum, item) => sum + (item.result.auto_exits?.length ?? 0), 0);
+      const fills = result.results.reduce((sum, item) => sum + (item.result.filled_order_ids?.length ?? 0), 0);
+      const rejects = result.results.reduce((sum, item) => sum + (item.result.rejected_orders?.length ?? 0), 0);
+      const exits = result.results.reduce((sum, item) => sum + (item.result.automatic_exit_order_ids?.length ?? 0), 0);
       setMessage(`Replay ${result.status}: ${result.processed_candles} candles processed; ${fills} fills, ${rejects} rejected orders, ${exits} automatic exits. Execution mode: ${result.execution_mode}.`);
       onRefresh();
     } catch (err) { setError(err instanceof Error ? err.message : "Historical replay failed."); }
