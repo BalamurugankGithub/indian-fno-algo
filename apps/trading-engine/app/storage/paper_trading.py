@@ -247,7 +247,7 @@ class PaperTradingRepository:
                 return {"order_id": str(existing["order_id"]), "status": existing["status"], "idempotent_replay": True}
             position = connection.execute(
                 """
-                SELECT position_id, contract_id, lots, quantity
+                SELECT position_id, contract_id, lots, quantity, opened_at
                 FROM paper_positions
                 WHERE position_id = %s::uuid AND account_id = %s AND status = 'OPEN'
                 FOR UPDATE
@@ -256,6 +256,8 @@ class PaperTradingRepository:
             ).fetchone()
             if not position:
                 raise ValueError("Unknown or already closed paper position")
+            if request.execution_timestamp is not None and request.execution_timestamp <= position["opened_at"]:
+                raise ValueError("Scheduled paper exit must be later than the position open timestamp")
             # Locking the position serializes concurrent exit requests. Reuse an
             # existing pending SELL instead of queuing duplicate exits.
             pending_exit = connection.execute(
