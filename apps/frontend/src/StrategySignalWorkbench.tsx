@@ -79,7 +79,7 @@ export default function StrategySignalWorkbench() {
         }),
       });
       setResult(signals);
-      setNotice(`Generated ${signals.count} close-confirmed signal records from ${market.count} stored candles. ${events.length} actionable event(s) are shown below.`);
+      setNotice(`Generated ${signals.count} close-confirmed signal records from ${market.count} stored candles. ${signals.signals.filter(signal => signal.action !== "HOLD").length} actionable event(s) are shown below.`);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unable to generate strategy signals.");
     } finally { setLoading(false); }
