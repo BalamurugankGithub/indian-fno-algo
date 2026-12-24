@@ -299,6 +299,35 @@ def test_scheduled_entry_is_rejected_if_exact_eligible_candle_was_missed(reposit
     assert repository.list_positions(ACCOUNT_ID) == []
 
 
+def test_scheduled_exit_before_or_at_position_open_is_rejected(repository):
+    enabled = get_enabled_underlyings()
+    repository.submit_entry(PaperEntryOrderRequest(
+        account_id=ACCOUNT_ID,
+        client_order_id="scheduled-exit-time-guard-entry",
+        contract_id=CONTRACT_ID,
+        lots=1,
+        stop_loss_price=Decimal("90"),
+        target_price=Decimal("120"),
+    ), enabled)
+    repository.process_candle(ACCOUNT_ID, candle(1), enabled)
+    position = repository.list_positions(ACCOUNT_ID)[0]
+
+    for execution_timestamp in (candle(0).timestamp, position["opened_at"]):
+        with pytest.raises(ValueError, match="must be later than the position open timestamp"):
+            repository.submit_exit(PaperExitOrderRequest(
+                account_id=ACCOUNT_ID,
+                client_order_id=f"invalid-exit-{execution_timestamp.isoformat()}",
+                position_id=str(position["position_id"]),
+                execution_timestamp=execution_timestamp,
+                execution_interval="5m",
+            ))
+
+    assert not [
+        order for order in repository.list_orders(ACCOUNT_ID)
+        if order["side"] == "SELL" and order["status"] == "PENDING"
+    ]
+
+
 def test_scheduled_manual_exit_waits_for_exact_eligible_contract_candle(repository):
     enabled = get_enabled_underlyings()
     repository.submit_entry(PaperEntryOrderRequest(
