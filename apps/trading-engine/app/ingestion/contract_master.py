@@ -39,6 +39,10 @@ def parse_contract_master_csv(content: str) -> ContractMasterReport:
     if not headers:
         report.errors.append(ContractImportIssue(code="EMPTY_FILE", message="CSV has no header row"))
         return report
+    duplicate_headers = sorted({header for header in headers if headers.count(header) > 1})
+    if duplicate_headers:
+        report.errors.append(ContractImportIssue(code="INVALID_HEADER", message="duplicate columns: " + ", ".join(duplicate_headers)))
+        return report
     missing = [column for column in CONTRACT_COLUMNS if column not in headers]
     unexpected = [column for column in headers if column not in CONTRACT_COLUMNS]
     if missing or unexpected:
@@ -52,6 +56,7 @@ def parse_contract_master_csv(content: str) -> ContractMasterReport:
         return report
 
     seen: set[str] = set()
+    seen_identities: set[tuple] = set()
     for row_number, row in enumerate(reader, start=2):
         report.total_rows += 1
         try:
@@ -87,6 +92,12 @@ def parse_contract_master_csv(content: str) -> ContractMasterReport:
                 tick_size=Decimal(tick_size_raw),
                 is_active=active_raw in {"true", "1", "yes"},
             )
+            if not contract.instrument_id or not contract.trading_symbol:
+                raise ValueError("instrument_id and trading_symbol must not be blank")
+            if contract.strike_price is not None and max(0, -contract.strike_price.normalize().as_tuple().exponent) > 4:
+                raise ValueError("strike_price supports at most 4 decimal places")
+            if max(0, -contract.tick_size.normalize().as_tuple().exponent) > 6:
+                raise ValueError("tick_size supports at most 6 decimal places")
             if contract.instrument_type not in {InstrumentType.FUTURE, InstrumentType.OPTION}:
                 raise ValueError("Contract master accepts only FUTURE and OPTION instruments")
             if contract.segment != MarketSegment.DERIVATIVES:
@@ -95,6 +106,9 @@ def parse_contract_master_csv(content: str) -> ContractMasterReport:
                 raise ValueError("Derivative contracts require lot_size")
             if contract.instrument_id in seen:
                 raise ValueError(f"Duplicate instrument_id in file: {contract.instrument_id}")
+            identity = (contract.exchange, contract.segment, contract.instrument_type, contract.underlying_symbol, contract.expiry_date, contract.strike_price, contract.option_type)
+            if identity in seen_identities:
+                raise ValueError("Conflicting duplicate contract identity (exchange, underlying, expiry, strike and option type)")
         except (ValueError, TypeError, KeyError, InvalidOperation, ValidationError) as exc:
             report.rejected_rows += 1
             if isinstance(exc, ValidationError):
@@ -104,6 +118,7 @@ def parse_contract_master_csv(content: str) -> ContractMasterReport:
             report.errors.append(ContractImportIssue(row=row_number, code="INVALID_CONTRACT", message=message))
             continue
         seen.add(contract.instrument_id)
+        seen_identities.add(identity)
         report.contracts.append(contract)
         report.accepted_rows += 1
     return report
