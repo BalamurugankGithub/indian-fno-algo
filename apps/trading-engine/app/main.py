@@ -9,6 +9,7 @@ from starlette.concurrency import run_in_threadpool
 from app.contracts.market_data import CandleInterval
 from app.contracts.market_data_replay import PaperMarketDataReplayRequest
 from app.providers.replay import PostgresCandleReplayProvider
+from app.providers.registry import MarketDataProviderRegistry
 from app.providers.dhan import DhanSettings
 from app.contracts.backtesting import BacktestRequest
 from app.contracts.derivative_backtesting import DerivativeBacktestRequest
@@ -58,9 +59,10 @@ def provider_status() -> dict:
                 "provider_id": "POSTGRES_REPLAY",
                 "enabled": True,
                 "readiness": "AVAILABLE",
-                "credentials_ready": True,
+                "credentials_ready": False,
                 "can_connect": False,
-                "live_connection_implemented": True,
+                "live_connection_implemented": False,
+                "provider_type": "HISTORICAL_REPLAY",
             },
         ],
         "live_order_execution": "DISABLED",
@@ -79,6 +81,13 @@ def list_underlyings() -> dict:
         "schema_version": 1,
         "underlyings": [item.model_dump(mode="json") for item in get_enabled_underlyings()],
     }
+
+
+def _market_data_provider_registry() -> MarketDataProviderRegistry:
+    """Build the runtime registry for currently implemented providers."""
+    registry = MarketDataProviderRegistry()
+    registry.register(PostgresCandleReplayProvider())
+    return registry
 
 
 def _enabled_index_ids() -> set[str]:
@@ -357,7 +366,7 @@ def replay_market_data_into_paper_account(request: PaperMarketDataReplayRequest)
     if request.instrument_id not in _allowed_instrument_ids():
         raise HTTPException(status_code=404, detail="Unknown or disabled instrument_id")
     try:
-        provider = PostgresCandleReplayProvider()
+        provider = _market_data_provider_registry().get("POSTGRES_REPLAY")
         repository = PaperTradingRepository()
         processed = []
         for candle in provider.iter_candles(
