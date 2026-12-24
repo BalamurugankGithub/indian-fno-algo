@@ -56,6 +56,20 @@ class PostgresCandleRepository:
                     )
         return len(contracts)
 
+    def get_registered_instrument_ids(self, enabled_underlyings: Iterable[UnderlyingConfig]) -> set[str]:
+        """Return canonical IDs for enabled underlyings, including inactive historical contracts."""
+        index_ids = {f"{item.exchange}:{item.symbol}:INDEX" for item in enabled_underlyings}
+        symbols = {item.symbol for item in enabled_underlyings}
+        with psycopg.connect(self.database_url) as connection:
+            rows = connection.execute(
+                """
+                SELECT instrument_id FROM instruments
+                WHERE segment = 'DERIVATIVES' AND underlying_symbol = ANY(%s)
+                """,
+                (list(symbols),),
+            ).fetchall()
+        return index_ids | {row[0] for row in rows}
+
     def get_active_instrument_ids(self, enabled_underlyings: Iterable[UnderlyingConfig]) -> set[str]:
         index_ids = {f"{item.exchange}:{item.symbol}:INDEX" for item in enabled_underlyings}
         symbols = {item.symbol for item in enabled_underlyings}
