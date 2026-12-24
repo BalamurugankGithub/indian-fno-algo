@@ -226,12 +226,12 @@ class PaperTradingRepository:
                 """
                 INSERT INTO paper_orders (
                     order_id, account_id, client_order_id, contract_id, side,
-                    lots, quantity, stop_loss_price, target_price, status
-                ) VALUES (%s, %s, %s, %s, 'BUY', %s, %s, %s, %s, 'PENDING')
+                    lots, quantity, stop_loss_price, target_price, execution_timestamp, status
+                ) VALUES (%s, %s, %s, %s, 'BUY', %s, %s, %s, %s, %s, 'PENDING')
                 """,
                 (order_id, request.account_id, request.client_order_id, request.contract_id,
                  request.lots, request.lots * contract.lot_size,
-                 request.stop_loss_price, request.target_price),
+                 request.stop_loss_price, request.target_price, request.execution_timestamp),
             )
         return {"order_id": order_id, "status": "PENDING", "idempotent_replay": False}
 
@@ -277,12 +277,12 @@ class PaperTradingRepository:
                 """
                 INSERT INTO paper_orders (
                     order_id, account_id, client_order_id, contract_id, position_id,
-                    side, lots, quantity, status
-                ) VALUES (%s, %s, %s, %s, %s::uuid, 'SELL', %s, %s, 'PENDING')
+                    side, lots, quantity, execution_timestamp, status
+                ) VALUES (%s, %s, %s, %s, %s::uuid, 'SELL', %s, %s, %s, 'PENDING')
                 """,
                 (order_id, request.account_id, request.client_order_id,
                  position["contract_id"], request.position_id,
-                 position["lots"], position["quantity"]),
+                 position["lots"], position["quantity"], request.execution_timestamp),
             )
         return {"order_id": order_id, "status": "PENDING", "idempotent_replay": False}
 
@@ -355,6 +355,18 @@ class PaperTradingRepository:
             just_opened: set[str] = set()
 
             for order in orders:
+                eligible_at = order.get("execution_timestamp")
+                if eligible_at is not None:
+                    if candle.timestamp < eligible_at:
+                        continue
+                    if candle.timestamp > eligible_at:
+                        reason = "MISSED_ELIGIBLE_CANDLE"
+                        connection.execute(
+                            "UPDATE paper_orders SET status = 'REJECTED', rejection_reason = %s WHERE order_id = %s",
+                            (reason, order["order_id"]),
+                        )
+                        rejected.append({"order_id": str(order["order_id"]), "reason": reason})
+                        continue
                 if order["side"] == "BUY":
                     existing_position = connection.execute(
                         "SELECT 1 FROM paper_positions WHERE account_id = %s AND contract_id = %s AND status = 'OPEN'",
