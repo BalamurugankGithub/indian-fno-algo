@@ -1,4 +1,5 @@
 import { useState } from "react";
+import StrategyPaperCandidate from "./StrategyPaperCandidate";
 
 type Candle = {
   instrument_id: string; interval: string; timestamp: string;
@@ -50,6 +51,7 @@ export default function StrategySignalWorkbench() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [selectedCandidate, setSelectedCandidate] = useState<Signal | null>(null);
 
   const instrumentId = `NSE:${symbol}:INDEX`;
   const events = result?.signals.filter(signal => signal.action !== "HOLD") ?? [];
@@ -60,7 +62,7 @@ export default function StrategySignalWorkbench() {
       setError("Fast EMA must be at least 2 and lower than the slow EMA (minimum 3).");
       return;
     }
-    setLoading(true); setError(""); setNotice(""); setResult(null);
+    setLoading(true); setError(""); setNotice(""); setResult(null); setSelectedCandidate(null);
     try {
       const query = new URLSearchParams({
         instrument_id: instrumentId, interval,
@@ -112,7 +114,7 @@ export default function StrategySignalWorkbench() {
         </div>
         <div className="table-scroll">
           <table className="data-table signal-table">
-            <thead><tr><th>Signal candle time</th><th>Action</th><th>Fast EMA</th><th>Slow EMA</th><th>Earliest execution</th><th>Reason</th></tr></thead>
+            <thead><tr><th>Signal candle time</th><th>Action</th><th>Fast EMA</th><th>Slow EMA</th><th>Earliest execution</th><th>Reason</th><th>Paper candidate</th></tr></thead>
             <tbody>
               {events.slice(-30).reverse().map(signal => <tr key={signal.signal_timestamp}>
                 <td>{new Date(signal.signal_timestamp).toLocaleString("en-IN")}</td>
@@ -120,12 +122,19 @@ export default function StrategySignalWorkbench() {
                 <td>{display(signal.fast_ema)}</td><td>{display(signal.slow_ema)}</td>
                 <td>{signal.earliest_execution_timestamp ? new Date(signal.earliest_execution_timestamp).toLocaleString("en-IN") : "No next candle in input"}</td>
                 <td>{signal.reason.replace(/_/g, " ")}</td>
+                <td>{signal.action === "ENTER_LONG" && signal.earliest_execution_timestamp ? <button className="refresh-button secondary-action" onClick={() => setSelectedCandidate(signal)}>Prepare candidate</button> : "—"}</td>
               </tr>)}
-              {events.length === 0 && <tr><td colSpan={6} className="empty-cell">No confirmed EMA crossover events in this data range.</td></tr>}
+              {events.length === 0 && <tr><td colSpan={7} className="empty-cell">No confirmed EMA crossover events in this data range.</td></tr>}
             </tbody>
           </table>
         </div>
-        <p className="muted footnote">{result.execution_policy} Strategy: EMA {result.strategy.fast_period}/{result.strategy.slow_period}, long-only. The workbench does not select an option contract, calculate position size, or submit paper/live orders.</p>
+        {selectedCandidate && <StrategyPaperCandidate
+          signal={selectedCandidate}
+          underlying={symbol}
+          interval={interval}
+          onQueued={() => setNotice("Paper order queued. Open the Paper Trading Monitor and replay this exact option contract from the signal's next-candle timestamp to simulate its fill.")}
+        />}
+        <p className="muted footnote">{result.execution_policy} Strategy: EMA {result.strategy.fast_period}/{result.strategy.slow_period}, long-only. A candidate requires an explicitly selected registered option contract, exact next-candle option data, manual approval and paper risk preflight.</p>
       </>}
       <p className="paper-safety"><strong>Safety:</strong> This is an underlying-index signal preview only. No option contract is inferred, no trade is submitted, and live broker execution remains disabled.</p>
     </section>
