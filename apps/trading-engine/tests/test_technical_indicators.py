@@ -100,8 +100,9 @@ def test_rsi_handles_all_losses_and_wilder_mixed_changes():
         [Decimal("10"), Decimal("8"), Decimal("6"), Decimal("7"), Decimal("9")], 2
     )
     assert losses[2:] == [Decimal("0"), Decimal("0")]
-    assert mixed[2] == Decimal("20")
-    assert abs(mixed[4] - (Decimal("500") / Decimal("9"))) < Decimal("1e-25")
+    assert mixed[2] == Decimal("0")
+    assert abs(mixed[3] - (Decimal("100") / Decimal("3"))) < Decimal("1e-25")
+    assert abs(mixed[4] - (Decimal("500") / Decimal("7"))) < Decimal("1e-25")
 
 
 def test_vwap_ignores_zero_volume_until_volume_is_available():
