@@ -206,12 +206,18 @@ def test_complete_manual_entry_and_exit_lifecycle_reconciles_paper_ledger(reposi
     assert lifecycle_orders["lifecycle-exit"]["status"] == "FILLED"
     assert lifecycle_orders["lifecycle-entry"]["fill_timestamp"] < lifecycle_orders["lifecycle-exit"]["fill_timestamp"]
 
-    trades = [
-        trade for trade in repository.list_trades(ACCOUNT_ID)
-        if str(trade["position_id"]) == str(position["position_id"])
-    ]
-    assert [trade["side"] for trade in sorted(trades, key=lambda item: item["traded_at"])] == ["BUY", "SELL"]
-    assert all(trade["realized_pnl"] is not None for trade in trades if trade["side"] == "SELL")
+    assert Decimal(closed_positions[0]["realized_pnl"]) > Decimal("0")
+    with psycopg.connect(DATABASE_URL) as connection:
+        trades = connection.execute(
+            """
+            SELECT side, realized_pnl FROM paper_trades
+            WHERE account_id = %s AND position_id = %s::uuid
+            ORDER BY traded_at
+            """,
+            (ACCOUNT_ID, str(position["position_id"])),
+        ).fetchall()
+    assert [trade[0] for trade in trades] == ["BUY", "SELL"]
+    assert trades[1][1] is not None
     summary = repository.account_summary(ACCOUNT_ID)
     assert summary["open_positions"] == 0
     assert summary["total_orders"] == 2
