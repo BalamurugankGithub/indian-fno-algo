@@ -184,7 +184,7 @@ class PaperTradingRepository:
         enabled = {item.symbol for item in enabled_underlyings}
         with psycopg.connect(self.database_url, row_factory=dict_row) as connection:
             account = connection.execute(
-                "SELECT account_id FROM paper_accounts WHERE account_id = %s",
+                "SELECT account_id FROM paper_accounts WHERE account_id = %s FOR UPDATE",
                 (request.account_id,),
             ).fetchone()
             if not account:
@@ -208,6 +208,18 @@ class PaperTradingRepository:
             ).fetchone()
             if open_position:
                 raise ValueError("An open paper position already exists for this contract")
+            pending_entry = connection.execute(
+                """
+                SELECT order_id FROM paper_orders
+                WHERE account_id = %s AND contract_id = %s
+                  AND side = 'BUY' AND status = 'PENDING'
+                ORDER BY requested_at, order_id
+                LIMIT 1
+                """,
+                (request.account_id, request.contract_id),
+            ).fetchone()
+            if pending_entry:
+                raise ValueError("A pending paper entry already exists for this contract")
             if request.stop_loss_price >= request.target_price:
                 raise ValueError("Long option stop must be below target")
             connection.execute(
