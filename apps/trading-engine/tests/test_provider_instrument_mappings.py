@@ -21,8 +21,8 @@ def connection():
             ) VALUES (%s, 'NSE', 'DERIVATIVES', 'INDEX', 'PROVIDER-TEST', 0.05)
             ON CONFLICT (instrument_id) DO NOTHING
             """,
-                (INSTRUMENT_ID,),
-            )
+            (INSTRUMENT_ID,),
+        )
         yield conn
         conn.execute(
             "DELETE FROM provider_instrument_mappings WHERE instrument_id = %s",
@@ -66,10 +66,10 @@ def test_provider_mapping_rejects_blank_identifiers(connection):
     with connection.transaction():
         with pytest.raises(psycopg.errors.CheckViolation):
             connection.execute(
-            """
-            INSERT INTO provider_instrument_mappings (
-                provider_id, instrument_id, exchange_segment, provider_security_id
-            ) VALUES (' ', %s, 'NSE_FNO', 'token')
-            """,
-            (INSTRUMENT_ID,),
-        )
+                """
+                INSERT INTO provider_instrument_mappings (
+                    provider_id, instrument_id, exchange_segment, provider_security_id
+                ) VALUES (' ', %s, 'NSE_FNO', 'token')
+                """,
+                (INSTRUMENT_ID,),
+            )
