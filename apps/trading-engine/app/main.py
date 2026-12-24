@@ -85,6 +85,15 @@ def _enabled_index_ids() -> set[str]:
     return {f"{item.exchange}:{item.symbol}:INDEX" for item in get_enabled_underlyings()}
 
 
+def _registered_instrument_ids() -> set[str]:
+    """IDs available for historical reads, including inactive derivative contracts."""
+    index_ids = _enabled_index_ids()
+    try:
+        return PostgresCandleRepository().get_registered_instrument_ids(get_enabled_underlyings())
+    except (RuntimeError, psycopg.Error):
+        return index_ids
+
+
 def _allowed_instrument_ids() -> set[str]:
     index_ids = _enabled_index_ids()
     try:
@@ -233,8 +242,8 @@ def get_market_data_candles(
     limit: int = Query(default=50000, ge=1, le=50000),
 ) -> dict:
     """Read candles in [start, end), sorted oldest first."""
-    if instrument_id not in _allowed_instrument_ids():
-        raise HTTPException(status_code=404, detail="Unknown or disabled instrument_id")
+    if instrument_id not in _registered_instrument_ids():
+        raise HTTPException(status_code=404, detail="Unknown instrument_id")
     if start.tzinfo is None or start.utcoffset() is None or end.tzinfo is None or end.utcoffset() is None:
         raise HTTPException(status_code=422, detail="start and end must include timezone offsets")
     if start >= end:
@@ -452,8 +461,8 @@ def run_derivative_backtest(request: DerivativeBacktestRequest) -> dict:
     try:
         repository = PostgresCandleRepository()
         contract = repository.get_contract(request.contract_id)
-        if contract is None or not contract.is_active:
-            raise HTTPException(status_code=404, detail="Unknown or inactive derivative contract")
+        if contract is None:
+            raise HTTPException(status_code=404, detail="Unknown derivative contract")
         if contract.underlying_symbol not in enabled:
             raise HTTPException(status_code=404, detail="Contract underlying is not enabled")
         if contract.instrument_type.value != "OPTION":
