@@ -69,6 +69,11 @@ public class MarketDataController {
         return forward(tradingEngine.generateStrategySignals(requestJson));
     }
 
+    @PostMapping(value = "/strategies/confluence/signals", consumes = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<String> generateConfluenceStrategySignals(@RequestBody String requestJson) {
+        return forward(tradingEngine.generateConfluenceStrategySignals(requestJson));
+    }
+
     @PostMapping(value = "/indicators/calculate", consumes = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<String> calculateIndicators(@RequestBody String requestJson) {
         return forward(tradingEngine.calculateIndicators(requestJson));
