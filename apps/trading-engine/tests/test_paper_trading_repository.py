@@ -5,7 +5,7 @@ from decimal import Decimal
 import psycopg
 import pytest
 
-from app.contracts.market_data import Candle
+from app.contracts.market_data import Candle, CandleInterval
 from app.contracts.market_tick import MarketTick
 from app.contracts.paper_trading import PaperAccountCreate, PaperEntryOrderRequest, PaperExitOrderRequest, PaperRiskPreviewRequest
 from app.contracts.strategy_signals import StrategySignalRequest
@@ -856,7 +856,7 @@ def test_paper_candle_processing_rejects_intraday_candles_outside_session(reposi
 
 def test_daily_paper_candle_is_not_rejected_by_intraday_clock_guard(repository):
     daily = candle(0).model_copy(update={
-        "interval": "1d",
+        "interval": CandleInterval.ONE_DAY,
         "timestamp": datetime(2027, 1, 4, 0, 0, tzinfo=timezone.utc),
     })
     result = repository.process_candle(ACCOUNT_ID, daily, get_enabled_underlyings())
