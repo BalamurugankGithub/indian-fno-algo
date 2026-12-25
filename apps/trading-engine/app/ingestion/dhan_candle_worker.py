@@ -2,6 +2,7 @@
 from collections import deque
 from datetime import datetime, timezone
 from threading import Event, RLock, Thread
+from time import monotonic
 
 from app.contracts.market_data import Candle, CandleInterval
 from app.ingestion.tick_candles import TickCandleAggregator
@@ -46,6 +47,7 @@ class DhanCandleIngestionWorker:
         self._failed_batches = 0
         self._rejected_candles = 0
         self._last_error: str | None = None
+        self._next_retry_at = 0.0
 
     def start(self) -> bool:
         with self._lock:
@@ -66,7 +68,7 @@ class DhanCandleIngestionWorker:
             self._pending.extend(aggregator.flush(now))
 
     def _persist_pending(self) -> None:
-        if not self._pending:
+        if not self._pending or monotonic() < self._next_retry_at:
             return
         batch = list(self._pending)
         try:
@@ -83,11 +85,13 @@ class DhanCandleIngestionWorker:
             with self._lock:
                 self._failed_batches += 1
                 self._last_error = f"candle persistence failed: {type(exc).__name__}"
+                self._next_retry_at = monotonic() + 1.0
             return
         self._pending.clear()
         with self._lock:
             self._persisted_candles += result.get("inserted_rows", 0)
             self._last_error = None
+            self._next_retry_at = 0.0
 
     def _run(self) -> None:
         try:
