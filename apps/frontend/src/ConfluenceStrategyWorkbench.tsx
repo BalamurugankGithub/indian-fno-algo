@@ -163,7 +163,13 @@ export default function ConfluenceStrategyWorkbench() {
       <p className="muted small signal-intro">Combine EMA trend, RSI momentum, optional session VWAP and completed higher-timeframe EMA confirmation. Signals are close-confirmed; backtest fills occur at the next candle open.</p>
       <div className="signal-controls confluence-controls">
         <label>Underlying<select value={symbol} onChange={e => setSymbol(e.target.value)}><option value="NIFTY">NIFTY 50</option><option value="BANKNIFTY">BANKNIFTY</option></select></label>
-        <label>Strategy interval<select value={interval} onChange={e => { setInterval(e.target.value); if (intervalMinutes[confirmationInterval] <= intervalMinutes[e.target.value]) setConfirmationInterval(Object.keys(intervalMinutes).find(value => intervalMinutes[value] > intervalMinutes[e.target.value]) ?? "1d"); }}>{Object.keys(intervalMinutes).map(value => <option key={value}>{value}</option>)}</select></label>
+        <label>Strategy interval<select value={interval} onChange={e => {
+          const nextInterval = e.target.value;
+          const nextConfirmations = Object.keys(intervalMinutes).filter(value => intervalMinutes[value] > intervalMinutes[nextInterval]);
+          setInterval(nextInterval);
+          if (nextConfirmations.length === 0) setConfirmationEnabled(false);
+          else if (!nextConfirmations.includes(confirmationInterval)) setConfirmationInterval(nextConfirmations[0]);
+        }}>{Object.keys(intervalMinutes).map(value => <option key={value}>{value}</option>)}</select></label>
         <label>Fast EMA<input type="number" min="2" max="500" value={fastPeriod} onChange={e => setFastPeriod(Number(e.target.value))} /></label>
         <label>Slow EMA<input type="number" min="3" max="1000" value={slowPeriod} onChange={e => setSlowPeriod(Number(e.target.value))} /></label>
         <label>Entry RSI min<input type="number" min="0" max="100" value={entryRsiMin} onChange={e => setEntryRsiMin(e.target.value)} /></label>
@@ -189,7 +195,7 @@ export default function ConfluenceStrategyWorkbench() {
         <div className="signal-summary">
           <div><span className="eyebrow">CANDLES</span><strong>{result.count.toLocaleString("en-IN")}</strong></div>
           <div><span className="eyebrow">ACTIONABLE EVENTS</span><strong>{events.length}</strong></div>
-          <div><span className="eyebrow">LATEST STATE</span><strong>{result.signals.at(-1)?.position_after_signal ?? "—"}</strong></div>
+          <div><span className="eyebrow">LATEST STATE</span><strong>{result.signals[result.signals.length - 1]?.position_after_signal ?? "—"}</strong></div>
           <div><span className="eyebrow">MULTI-TIMEFRAME</span><strong>{result.strategy.multi_timeframe_confirmation ? result.strategy.confirmation_interval : "OFF"}</strong></div>
         </div>
         <div className="table-scroll"><table className="data-table signal-table">
