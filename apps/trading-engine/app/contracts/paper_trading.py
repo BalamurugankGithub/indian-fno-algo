@@ -5,6 +5,7 @@ from enum import Enum
 from pydantic import BaseModel, Field, model_validator
 
 from app.contracts.market_data import Candle, CandleInterval
+from app.contracts.market_tick import MarketTick
 
 
 class PaperOrderSide(str, Enum):
@@ -90,6 +91,27 @@ class PaperExitOrderRequest(BaseModel):
 class PaperCandleProcessRequest(BaseModel):
     account_id: str = Field(min_length=1, max_length=64)
     candle: Candle
+
+
+class PaperQuoteProcessRequest(BaseModel):
+    account_id: str = Field(min_length=1, max_length=64)
+    tick: MarketTick
+
+    @model_validator(mode="after")
+    def validate_executable_quote(self):
+        if self.tick.received_at is None:
+            raise ValueError("Quote must include a local receipt timestamp")
+        if (
+            self.tick.bid_price is None or self.tick.ask_price is None
+            or self.tick.bid_quantity is None or self.tick.ask_quantity is None
+            or self.tick.bid_quantity <= 0 or self.tick.ask_quantity <= 0
+        ):
+            raise ValueError("Quote must include positive two-sided top-of-book depth")
+        return self
+
+
+class PaperQuoteExecutionToggle(BaseModel):
+    enabled: bool
 
 
 class PaperOrderView(BaseModel):
