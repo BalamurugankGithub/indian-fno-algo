@@ -162,7 +162,6 @@ export default function IndexChartWorkspace() {
       try { current.removePriceLine(lastPriceLineRef.current); } catch { /* previous series was removed */ }
       lastPriceLineRef.current = null;
     }
-    if (latest || selectedQuote) lastPriceLineRef.current = current.createPriceLine({ price: Number(selectedQuote?.last_price ?? latest!.close), color: "#e3b341", lineWidth: 1, lineStyle: 2, axisLabelVisible: true, title: selectedQuote ? "LTP" : "Last" });
     chart.timeScale().fitContent();
     const crosshair = (param: any) => {
       if (!param?.time || !param.seriesData) { setHovered(null); return; }
@@ -171,7 +170,20 @@ export default function IndexChartWorkspace() {
     };
     chart.subscribeCrosshairMove(crosshair);
     return () => chart.unsubscribeCrosshairMove(crosshair);
-  }, [candles, mode, theme, latest, candleByTime, selectedQuote?.last_price]);
+  }, [candles, mode, theme, latest, candleByTime]);
+
+  useEffect(() => {
+    const series = seriesRef.current;
+    if (!series) return;
+    if (lastPriceLineRef.current) {
+      try { series.removePriceLine(lastPriceLineRef.current); } catch { /* chart series was replaced */ }
+      lastPriceLineRef.current = null;
+    }
+    const price = selectedQuote?.last_price ?? latest?.close;
+    if (price !== undefined && price !== null && Number.isFinite(Number(price))) {
+      lastPriceLineRef.current = series.createPriceLine({ price: Number(price), color: "#e3b341", lineWidth: 1, lineStyle: 2, axisLabelVisible: true, title: selectedQuote ? "LTP" : "Last" });
+    }
+  }, [selectedQuote?.last_price, latest?.close, mode, theme]);
 
   const onRefresh = async () => { setRefreshing(true); await Promise.all([refreshQuotes(), loadCandles()]); setRefreshing(false); };
   const setLatest = () => chartRef.current?.timeScale().scrollToRealTime();
