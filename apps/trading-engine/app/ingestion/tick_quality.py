@@ -36,13 +36,24 @@ class TickQualityGate:
         if observed_at.tzinfo is None or observed_at.utcoffset() is None:
             raise ValueError("observed_at must include a timezone")
         now = observed_at.astimezone(timezone.utc)
+        received_at = (
+            tick.received_at.astimezone(timezone.utc)
+            if tick.received_at is not None else now
+        )
         normalized = tick.model_copy(
-            update={"timestamp": tick.timestamp.astimezone(timezone.utc)}
+            update={
+                "timestamp": tick.timestamp.astimezone(timezone.utc),
+                "received_at": received_at,
+            }
         )
         timestamp = normalized.timestamp
 
-        if timestamp < now - self.max_age:
-            raise ValueError("Market tick is stale")
+        # Provider timestamp is the last-trade time (LTT) for Dhan, not the
+        # time its bid/ask snapshot was emitted. Freshness therefore follows
+        # local receipt time; source time remains responsible for ordering and
+        # future-skew checks.
+        if received_at < now - self.max_age:
+            raise ValueError("Market tick receipt is stale")
         if timestamp > now + self.max_future_skew:
             raise ValueError("Market tick timestamp is too far in the future")
 
@@ -50,7 +61,7 @@ class TickQualityGate:
         if previous is not None:
             if timestamp < previous.timestamp:
                 raise ValueError("Out-of-order market tick")
-            if timestamp == previous.timestamp and normalized == previous:
+            if timestamp == previous.timestamp and normalized.model_dump(exclude={"received_at"}) == previous.model_dump(exclude={"received_at"}):
                 raise ValueError("Duplicate market tick")
 
         self._last_accepted[normalized.instrument_id] = normalized
