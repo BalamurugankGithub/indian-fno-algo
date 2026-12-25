@@ -10,6 +10,7 @@ from app.storage.provider_mappings import ProviderInstrumentMappingRepository
 DATABASE_URL = os.getenv("DATABASE_URL")
 pytestmark = pytest.mark.skipif(not DATABASE_URL, reason="PostgreSQL integration database is not configured")
 INSTRUMENT_ID = "TEST:PROVIDER-MAPPING-REPOSITORY:INDEX"
+SECOND_INSTRUMENT_ID = "TEST:PROVIDER-MAPPING-REPOSITORY:SECOND"
 
 
 @pytest.fixture
@@ -25,6 +26,16 @@ def repository():
             """,
             (INSTRUMENT_ID,),
         )
+        connection.execute(
+            """
+            INSERT INTO instruments (
+                instrument_id, exchange, segment, instrument_type,
+                trading_symbol, tick_size
+            ) VALUES (%s, 'NSE', 'EQUITY', 'INDEX', 'PROVIDER-REPOSITORY-TEST-SECOND', 0.05)
+            ON CONFLICT (instrument_id) DO NOTHING
+            """,
+            (SECOND_INSTRUMENT_ID,),
+        )
     repo = ProviderInstrumentMappingRepository(DATABASE_URL)
     yield repo
     with psycopg.connect(DATABASE_URL) as connection:
@@ -32,10 +43,23 @@ def repository():
             "DELETE FROM provider_instrument_mappings WHERE instrument_id = %s",
             (INSTRUMENT_ID,),
         )
-        connection.execute("DELETE FROM instruments WHERE instrument_id = %s", (INSTRUMENT_ID,))
+        connection.execute(
+            "DELETE FROM provider_instrument_mappings WHERE instrument_id = %s",
+            (SECOND_INSTRUMENT_ID,),
+        )
+        connection.execute(
+            "DELETE FROM instruments WHERE instrument_id IN (%s, %s)",
+            (INSTRUMENT_ID, SECOND_INSTRUMENT_ID),
+        )
 
 
-def _insert_verified_mapping(provider_id: str, token: str, *, is_active: bool = True):
+def _insert_verified_mapping(
+    provider_id: str,
+    token: str,
+    *,
+    is_active: bool = True,
+    instrument_id: str = INSTRUMENT_ID,
+):
     """Seed a record as if a trusted instrument-master verifier approved it."""
     with psycopg.connect(DATABASE_URL) as connection:
         connection.execute(
@@ -45,7 +69,7 @@ def _insert_verified_mapping(provider_id: str, token: str, *, is_active: bool = 
                 provider_security_id, verified_at, is_active
             ) VALUES (%s, %s, 'NSE_FNO', %s, %s, %s)
             """,
-            (provider_id, INSTRUMENT_ID, token, datetime.now(timezone.utc), is_active),
+            (provider_id, instrument_id, token, datetime.now(timezone.utc), is_active),
         )
 
 
@@ -99,7 +123,9 @@ def test_updating_candidate_clears_prior_verification(repository):
 
 def test_list_verified_mappings_returns_only_active_numeric_dhan_tokens(repository):
     _insert_verified_mapping("DHAN", "67890")
-    _insert_verified_mapping("DHAN", "67891", is_active=False)
+    _insert_verified_mapping(
+        "DHAN", "67891", is_active=False, instrument_id=SECOND_INSTRUMENT_ID
+    )
 
     assert repository.list_verified_mappings("DHAN") == {
         (2, 67890): INSTRUMENT_ID,
