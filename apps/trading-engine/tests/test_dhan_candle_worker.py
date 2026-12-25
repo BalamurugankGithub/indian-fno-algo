@@ -12,7 +12,7 @@ INDIA = ZoneInfo("Asia/Kolkata")
 def tick(minute, price, volume):
     return MarketTick(
         instrument_id="NSE:NIFTY:INDEX",
-        timestamp=datetime(2026, 12, 25, 9, minute, tzinfo=INDIA),
+        timestamp=datetime(2026, 12, 24, 9, minute, tzinfo=INDIA),
         last_price=Decimal(str(price)),
         last_quantity=1,
         cumulative_volume=volume,
