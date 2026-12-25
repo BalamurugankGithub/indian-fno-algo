@@ -1163,7 +1163,7 @@ async def get_dhan_index_history(
             payload = {
                 "securityId": str(mapping["provider_security_id"]), "exchangeSegment": "IDX_I",
                 "instrument": "INDEX", "expiryCode": 0, "oi": False,
-                "fromDate": first.isoformat(), "toDate": last.isoformat(),
+                "fromDate": first.isoformat(), "toDate": (last + timedelta(days=1)).isoformat(),
             }
         response = None
         for attempt in range(4):
