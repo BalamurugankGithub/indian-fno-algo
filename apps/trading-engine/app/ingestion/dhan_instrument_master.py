@@ -11,7 +11,7 @@ from urllib.parse import urlparse
 from urllib.request import Request, urlopen
 
 DHAN_COMPACT_MASTER_URL = "https://images.dhan.co/api-data/api-scrip-master.csv"
-MAX_MASTER_BYTES = 20 * 1024 * 1024
+MAX_MASTER_BYTES = 64 * 1024 * 1024
 TIMEOUT_SECONDS = 30
 
 SEGMENT_MAP = {
@@ -43,6 +43,18 @@ def fetch_dhan_instrument_master() -> tuple[str, str, str]:
             parsed = urlparse(final_url)
             if parsed.scheme != "https" or parsed.hostname != "images.dhan.co":
                 raise DhanInstrumentMasterError("Dhan master redirected outside its official HTTPS host")
+            content_length = response.headers.get("Content-Length")
+            if content_length:
+                try:
+                    declared_size = int(content_length)
+                except ValueError:
+                    declared_size = None
+                if declared_size is not None and declared_size > MAX_MASTER_BYTES:
+                    raise DhanInstrumentMasterError(
+                        "Dhan instrument master exceeds the 64 MiB safety limit"
+                    )
+            # Read at most one byte beyond the cap so a missing or dishonest
+            # Content-Length cannot bypass the resource limit.
             raw = response.read(MAX_MASTER_BYTES + 1)
     except DhanInstrumentMasterError:
         raise
@@ -50,7 +62,7 @@ def fetch_dhan_instrument_master() -> tuple[str, str, str]:
         raise DhanInstrumentMasterError("Unable to download Dhan's official instrument master") from exc
 
     if len(raw) > MAX_MASTER_BYTES:
-        raise DhanInstrumentMasterError("Dhan instrument master exceeds the 20 MiB safety limit")
+        raise DhanInstrumentMasterError("Dhan instrument master exceeds the 64 MiB safety limit")
     try:
         source = raw.decode("utf-8-sig")
     except UnicodeDecodeError as exc:
