@@ -102,3 +102,25 @@ A common `MarketDataProvider` interface and PostgreSQL historical replay adapter
 ## Dhan market-data adapter readiness
 
 Dhan is the first candidate live-data adapter, but it is disabled by default because no Data API subscription or credentials are active. The current release adds a readiness endpoint and provider-ID mapping schema; it does not open a live WebSocket. The account holder must activate the Dhan Data API and configure secrets locally before live-feed implementation can be enabled. See [Dhan adapter readiness](docs/architecture/dhan-market-data-adapter.md).
+
+
+## Expired derivative contract lifecycle
+
+Derivative contracts are eligible through their registered expiry date and are
+excluded from new paper entries, active contract selection, candle imports and
+verified provider-token resolution from the following India-local calendar day.
+The lifecycle maintenance operation deactivates expired NIFTY/BANKNIFTY futures
+and options without deleting canonical rows or historical candles; every
+deactivation is written to `instrument_lifecycle_audit`.
+
+The protected manual endpoint is
+`POST /api/v1/contracts/maintenance/deactivate-expired` and requires
+`X-Lifecycle-Token`, configured through `CONTRACT_LIFECYCLE_TOKEN`.
+An optional background scheduler can run this operation at startup and daily
+at 06:00 Asia/Kolkata. It is disabled by default; set
+`CONTRACT_LIFECYCLE_AUTO_MAINTENANCE_ENABLED=true` in `.env` to enable it.
+The scheduler uses a PostgreSQL advisory lock so multiple engine instances do
+not concurrently process the same maintenance run.
+
+Expiry maintenance does not settle or close existing paper positions. Position
+expiry settlement requires a separately validated settlement-price workflow.
