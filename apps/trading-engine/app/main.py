@@ -118,7 +118,10 @@ def provider_status() -> dict:
     feed_status = (
         runner.status() if runner is not None else {
             "provider_id": "DHAN",
-            "status": "AUTO_START_DISABLED" if not dhan.auto_start else dhan.readiness,
+            "status": (
+                dhan.readiness if not dhan.enabled or not dhan.credentials_ready
+                else ("AUTO_START_DISABLED" if not dhan.auto_start else "NOT_STARTED")
+            ),
             "readiness": dhan.readiness,
             "auto_start_enabled": dhan.auto_start,
             "credentials_exposed": False,
