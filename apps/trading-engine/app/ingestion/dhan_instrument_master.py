@@ -43,7 +43,8 @@ def fetch_dhan_instrument_master() -> tuple[str, str, str]:
             parsed = urlparse(final_url)
             if parsed.scheme != "https" or parsed.hostname != "images.dhan.co":
                 raise DhanInstrumentMasterError("Dhan master redirected outside its official HTTPS host")
-            content_length = response.headers.get("Content-Length")
+            headers = getattr(response, "headers", {})
+            content_length = headers.get("Content-Length")
             if content_length:
                 try:
                     declared_size = int(content_length)
