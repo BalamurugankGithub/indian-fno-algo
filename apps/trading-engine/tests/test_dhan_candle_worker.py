@@ -1,0 +1,76 @@
+from datetime import datetime
+from decimal import Decimal
+from zoneinfo import ZoneInfo
+
+from app.contracts.market_tick import MarketTick
+from app.ingestion.dhan_candle_worker import DhanCandleIngestionWorker
+
+
+INDIA = ZoneInfo("Asia/Kolkata")
+
+
+def tick(minute, price, volume):
+    return MarketTick(
+        instrument_id="NSE:NIFTY:INDEX",
+        timestamp=datetime(2026, 12, 25, 9, minute, tzinfo=INDIA),
+        last_price=Decimal(str(price)),
+        last_quantity=1,
+        cumulative_volume=volume,
+    )
+
+
+class FakeFeedRunner:
+    def get_tick(self, timeout=None):
+        return None
+
+
+class FakeCandleRepository:
+    def __init__(self, fail_first=False):
+        self.batches = []
+        self.fail_first = fail_first
+
+    def save_candles(self, candles, enabled_underlyings):
+        if self.fail_first:
+            self.fail_first = False
+            raise RuntimeError("database unavailable")
+        self.batches.append((list(candles), enabled_underlyings))
+        return {"inserted_rows": len(candles), "skipped_existing_rows": 0}
+
+
+def test_worker_persists_closed_bars_for_multiple_intervals():
+    repository = FakeCandleRepository()
+    worker = DhanCandleIngestionWorker(
+        FakeFeedRunner(),
+        candle_repository=repository,
+        enabled_underlyings=["NIFTY"],
+    )
+    worker._aggregate(tick(15, "100", 100))
+    worker._aggregate(tick(20, "101", 105))
+    worker._persist_pending()
+
+    assert len(repository.batches) == 1
+    candles, enabled = repository.batches[0]
+    assert {candle.interval for candle in candles} >= {"1m", "3m", "5m"}
+    assert enabled == ["NIFTY"]
+    assert worker.status()["persisted_candles"] == len(candles)
+    assert worker.status()["pending_candles"] == 0
+
+
+def test_worker_retries_database_failures_without_losing_pending_bars():
+    repository = FakeCandleRepository(fail_first=True)
+    worker = DhanCandleIngestionWorker(
+        FakeFeedRunner(),
+        candle_repository=repository,
+        enabled_underlyings=["NIFTY"],
+        intervals=["1m"],
+    )
+    worker._aggregate(tick(15, "100", 100))
+    worker._aggregate(tick(16, "101", 105))
+
+    worker._persist_pending()
+    assert worker.status()["pending_candles"] == 1
+    assert worker.status()["failed_batches"] == 1
+
+    worker._persist_pending()
+    assert worker.status()["pending_candles"] == 0
+    assert worker.status()["persisted_candles"] == 1
