@@ -159,7 +159,7 @@ export default function ConfluenceStrategyWorkbench() {
       setError("Starting capital and quantity must be positive.");
       return;
     }
-    setBacktestLoading(true); setError(""); setNotice(""); setBacktest(null);
+    setBacktestLoading(true); setError(""); setNotice(""); setBacktest(null); setWalkForward(null);
     try {
       const payload = await buildStrategyPayload();
       const response = await api<BacktestResponse>("/api/v1/backtests/confluence/run", {
@@ -181,7 +181,7 @@ export default function ConfluenceStrategyWorkbench() {
       setWalkForwardError("Training bars must be at least 50 and validation bars at least 20.");
       return;
     }
-    setWalkForwardLoading(true); setWalkForwardError(""); setWalkForward(null);
+    setWalkForwardLoading(true); setWalkForwardError(""); setWalkForward(null); setBacktest(null);
     try {
       const payload = await buildStrategyPayload();
       const candles = (payload.strategy.candles as Candle[]).length;
