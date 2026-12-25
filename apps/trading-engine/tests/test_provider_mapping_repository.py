@@ -22,7 +22,7 @@ def repository():
                 instrument_id, exchange, segment, instrument_type,
                 trading_symbol, tick_size
             ) VALUES (%s, 'NSE', 'EQUITY', 'INDEX', 'PROVIDER-REPOSITORY-TEST', 0.05)
-            ON CONFLICT (instrument_id) DO NOTHING
+            ON CONFLICT (instrument_id) DO UPDATE SET is_active = TRUE
             """,
             (INSTRUMENT_ID,),
         )
@@ -32,7 +32,7 @@ def repository():
                 instrument_id, exchange, segment, instrument_type,
                 trading_symbol, tick_size
             ) VALUES (%s, 'NSE', 'EQUITY', 'INDEX', 'PROVIDER-REPOSITORY-TEST-SECOND', 0.05)
-            ON CONFLICT (instrument_id) DO NOTHING
+            ON CONFLICT (instrument_id) DO UPDATE SET is_active = TRUE
             """,
             (SECOND_INSTRUMENT_ID,),
         )
