@@ -39,7 +39,7 @@ Entry requests require account ID, unique client order ID, registered contract I
 ## Assumptions and limitations
 
 - Only long options are supported. Futures and short options require margin models and are rejected.
-- The caller is responsible for feeding complete, correctly ordered, canonical candles. Dhan live market data now has a separate bounded quote stream, but no live paper-fill worker is connected to it yet. Candle-driven paper replay remains the only implemented execution path.
+- The caller is responsible for feeding complete, correctly ordered, canonical candles. Dhan live market data now has a separate bounded quote stream. A pure quote-fill evaluator is available as groundwork: it crosses the ask for buys and bid for sells, checks receipt-time freshness and displayed size, applies adverse slippage, and rounds to the contract tick size. It is not yet connected to the paper ledger or a live paper-fill worker. Candle-driven paper replay remains the only implemented execution path.
 - Paper orders in the candle/replay path are market-style simulated orders. No live quote-based partial fills, queue position, exchange latency or market impact model is implemented yet.
 - Brokerage defaults to ₹20 per order and slippage to 5 basis points; statutory rates default to zero because they must be configured from the applicable current schedule. Configure them before interpreting P&L. The values are simulation assumptions, not broker quotes.
 - Daily risk uses realized paper trade P&L grouped by India market date. Open risk is estimated to the stored stop level; gaps can cause larger losses.
