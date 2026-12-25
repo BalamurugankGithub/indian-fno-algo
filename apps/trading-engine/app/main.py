@@ -31,6 +31,7 @@ from app.indicators.technical import calculate_technical_indicators
 from app.ingestion.csv_candles import parse_candle_csv
 from app.ingestion.contract_master import parse_contract_master_csv
 from app.ingestion.provider_instrument_master import parse_provider_instrument_master
+from app.ingestion.dhan_instrument_master import fetch_dhan_instrument_master, DhanInstrumentMasterError, DHAN_COMPACT_MASTER_URL
 from app.storage.provider_instrument_master import ProviderInstrumentMasterRepository
 from app.storage.postgres_candles import PostgresCandleRepository
 from app.storage.paper_trading import PaperTradingRepository
@@ -271,6 +272,50 @@ async def stage_provider_instrument_master(request: Request) -> dict:
         raise HTTPException(status_code=503, detail="Provider master staging failed; transaction rolled back") from exc
     result["status"] = "PENDING_REVIEW"
     result["trust_status"] = "UNVERIFIED_SOURCE"
+    result["verification_performed"] = False
+    return result
+
+
+@app.post("/api/v1/provider-instrument-masters/dhan/refresh")
+async def refresh_dhan_instrument_master(request: Request) -> dict:
+    """Fetch Dhan's official public master and stage it as unverified evidence.
+
+    This downloads instrument reference data only; it does not require or use
+    a market-data API token and never verifies mappings or opens a feed.
+    """
+    imported_by = request.headers.get("x-imported-by", "").strip()
+    if not imported_by or len(imported_by) > 120:
+        raise HTTPException(status_code=422, detail="X-Imported-By header is required (max 120 characters)")
+    try:
+        csv_content, source_uri = await run_in_threadpool(fetch_dhan_instrument_master)
+    except DhanInstrumentMasterError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    report = parse_provider_instrument_master(csv_content)
+    if report.errors or report.rejected_rows or not report.records:
+        raise HTTPException(
+            status_code=502,
+            detail={
+                "message": "Downloaded Dhan master failed normalized validation",
+                "validation": report.model_dump(mode="json"),
+            },
+        )
+    try:
+        result = await run_in_threadpool(
+            ProviderInstrumentMasterRepository().save_import,
+            provider_id="DHAN",
+            source_label="Dhan official compact instrument master",
+            source_uri=source_uri,
+            imported_by=imported_by,
+            report=report,
+        )
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except psycopg.Error as exc:
+        raise HTTPException(status_code=503, detail="Dhan master staging failed; transaction rolled back") from exc
+    result["status"] = "PENDING_REVIEW"
+    result["trust_status"] = "UNVERIFIED_SOURCE"
+    result["source_transport"] = "HTTPS_OFFICIAL_HOST"
+    result["source_signature_verified"] = False
     result["verification_performed"] = False
     return result
 
