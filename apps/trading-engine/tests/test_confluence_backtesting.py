@@ -99,3 +99,42 @@ def test_confluence_backtest_does_not_fill_last_candle_signal_without_next_bar()
     result = run_confluence_backtest(request)
     assert result["summary"]["trade_count"] == 0
     assert result["summary"]["ending_equity"] == "100000"
+
+
+def test_confluence_backtest_rejects_option_entry_when_premium_exceeds_available_capital():
+    candles = make_candles([
+        "100", "101", "100.5", "102", "101.5", "103",
+        "102.5", "104", "103.5", "105", "90", "89",
+    ])
+    request = ConfluenceBacktestRequest(
+        strategy=make_strategy(candles),
+        starting_capital=Decimal("1000"),
+        quantity=10,
+        costs=CostModel(brokerage_per_order=Decimal("1")),
+    )
+
+    import pytest
+    with pytest.raises(ValueError, match="insufficient available capital"):
+        run_confluence_backtest(request)
+
+
+def test_confluence_backtest_uses_premium_cash_ledger_for_option_positions():
+    candles = make_candles([
+        "100", "101", "100.5", "102", "101.5", "103",
+        "102.5", "104", "103.5", "105", "90", "89",
+    ])
+    request = ConfluenceBacktestRequest(
+        strategy=make_strategy(candles),
+        starting_capital=Decimal("10000"),
+        quantity=10,
+        costs=CostModel(brokerage_per_order=Decimal("1")),
+    )
+
+    result = run_confluence_backtest(request)
+
+    assert Decimal(result["summary"]["ending_equity"]) == (
+        Decimal("10000") + Decimal(result["summary"]["net_pnl"])
+    )
+    assert Decimal(result["equity_curve"][-1]["equity"]) == Decimal(
+        result["summary"]["ending_equity"]
+    )
