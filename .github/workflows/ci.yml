@@ -43,6 +43,7 @@ jobs:
       - run: psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f ../../infrastructure/postgres/init/007_provider_instrument_master_staging.sql
       - run: psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f ../../infrastructure/postgres/init/008_provider_instrument_mapping_audit.sql
       - run: psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f ../../infrastructure/postgres/init/009_dhan_master_refresh_idempotency.sql
+      - run: psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f ../../infrastructure/postgres/init/010_instrument_lifecycle_audit.sql
       - run: pytest
   frontend:
     runs-on: ubuntu-latest
