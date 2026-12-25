@@ -31,7 +31,7 @@ async function getJson<T>(url: string): Promise<T> {
 }
 
 function rangeStart(range: RangeKey, interval: string, today: Date): string {
-  if (range === "ALL") return interval === "1d" || interval === "1w" || interval === "1M" ? "1990-07-03" : istDate(new Date(today.getTime() - 365 * 5 * 86400000));
+  if (range === "ALL") { if (interval === "1d" || interval === "1w" || interval === "1M") return "1990-07-03"; const d = new Date(today); d.setFullYear(d.getFullYear() - 5); return istDate(d); }
   const d = new Date(today);
   if (range === "1W" || range === "1D") d.setDate(d.getDate() - 7);
   else {
@@ -210,7 +210,7 @@ export default function IndexChartWorkspace() {
       const previousStart = new Date(endDate + "T00:00:00+05:30");
       previousStart.setDate(previousStart.getDate() - (maxDays - 1));
       let startDate = istDate(previousStart);
-      const earliest = dailySource ? "1990-07-03" : istDate(new Date(Date.now() - 365 * 5 * 86400000));
+      const earliest = dailySource ? "1990-07-03" : istDate(new Date(new Date().setFullYear(new Date().getFullYear() - 5)));
       if (startDate < earliest) startDate = earliest;
       if (endDate < startDate || oldestDate <= earliest) { olderExhaustedRef.current = true; return; }
       loadingOlderRef.current = true;
