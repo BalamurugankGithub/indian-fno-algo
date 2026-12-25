@@ -94,6 +94,11 @@ public class MarketDataController {
         return forward(tradingEngine.runBacktest(requestJson));
     }
 
+    @PostMapping(value = "/backtests/confluence/walk-forward", consumes = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<String> runConfluenceWalkForwardBacktest(@RequestBody String requestJson) {
+        return forward(tradingEngine.runConfluenceWalkForwardBacktest(requestJson));
+    }
+
     @PostMapping(value = "/backtests/derivatives/confluence/run", consumes = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<String> runConfluenceDerivativeBacktest(@RequestBody String requestJson) {
         return forward(tradingEngine.runConfluenceDerivativeBacktest(requestJson));

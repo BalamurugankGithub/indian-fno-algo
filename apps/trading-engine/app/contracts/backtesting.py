@@ -59,3 +59,64 @@ class ConfluenceBacktestRequest(BaseModel):
     quantity: int = Field(default=1, ge=1, le=100000)
     costs: CostModel = Field(default_factory=CostModel)
 
+
+
+class ConfluenceParameterSet(BaseModel):
+    fast_period: int = Field(ge=2, le=500)
+    slow_period: int = Field(ge=3, le=1000)
+    entry_rsi_min: Decimal = Field(ge=0, le=100)
+    entry_rsi_max: Decimal = Field(ge=0, le=100)
+    exit_rsi_below: Decimal = Field(ge=0, le=100)
+    stop_atr_multiple: Decimal = Field(gt=0, le=20)
+    target_atr_multiple: Decimal = Field(gt=0, le=50)
+
+    @model_validator(mode="after")
+    def validate_parameter_order(self):
+        if self.fast_period >= self.slow_period:
+            raise ValueError("fast_period must be lower than slow_period")
+        if self.entry_rsi_min >= self.entry_rsi_max:
+            raise ValueError("entry_rsi_min must be lower than entry_rsi_max")
+        if self.exit_rsi_below >= self.entry_rsi_min:
+            raise ValueError("exit_rsi_below must be lower than entry_rsi_min")
+        return self
+
+
+class ConfluenceWalkForwardRequest(BaseModel):
+    strategy: ConfluenceStrategyRequest
+    training_bars: int = Field(default=250, ge=50, le=50000)
+    testing_bars: int = Field(default=50, ge=20, le=10000)
+    step_bars: int | None = Field(default=None, ge=1, le=10000)
+    parameter_sets: list[ConfluenceParameterSet] = Field(min_length=2, max_length=50)
+    starting_capital: Decimal = Field(gt=0)
+    quantity: int = Field(default=1, ge=1, le=100000)
+    costs: CostModel = Field(default_factory=CostModel)
+
+    @model_validator(mode="after")
+    def validate_walk_forward_windows(self):
+        if self.step_bars is not None and self.step_bars < self.testing_bars:
+            raise ValueError("step_bars must be at least testing_bars to avoid overlapping validation windows")
+        max_slow = max(item.slow_period for item in self.parameter_sets)
+        minimum_window = max(
+            max_slow + 1,
+            self.strategy.rsi_period + 1,
+            self.strategy.atr_period,
+        )
+        if self.training_bars < minimum_window or self.testing_bars < minimum_window:
+            raise ValueError("training_bars and testing_bars must include all configured indicator warm-up candles")
+        if (
+            self.strategy.confirmation_candles is not None
+            and len(self.strategy.confirmation_candles) < max_slow + 1
+        ):
+            raise ValueError("confirmation candles must include slow_period + 1 warm-up bars for every parameter set")
+        if len(self.strategy.candles) < self.training_bars + self.testing_bars:
+            raise ValueError("candle series must contain at least one complete training and validation window")
+        step = self.step_bars or self.testing_bars
+        fold_count = 1 + (
+            len(self.strategy.candles) - self.training_bars - self.testing_bars
+        ) // step
+        estimated_work = fold_count * (
+            len(self.parameter_sets) * self.training_bars + self.testing_bars
+        )
+        if fold_count > 100 or estimated_work > 5_000_000:
+            raise ValueError("walk-forward request exceeds the bounded evaluation work budget")
+        return self
