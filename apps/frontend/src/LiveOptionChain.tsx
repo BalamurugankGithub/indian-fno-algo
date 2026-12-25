@@ -162,14 +162,14 @@ export default function LiveOptionChain() {
       <div className="live-chain-scroll">
         <table className="live-chain-table">
           <thead><tr>
-            <th colSpan={4}>CALL OPTIONS (CE)</th><th className="strike-head">STRIKE</th><th colSpan={4}>PUT OPTIONS (PE)</th>
+            <th colSpan={5}>CALL OPTIONS (CE)</th><th className="strike-head">STRIKE</th><th colSpan={5}>PUT OPTIONS (PE)</th>
           </tr><tr>
-            <th>LTP</th><th>BID</th><th>ASK</th><th>OI</th><th className="strike-head">PRICE</th><th>LTP</th><th>BID</th><th>ASK</th><th>OI</th>
+            <th>LTP</th><th>BID</th><th>ASK</th><th>VOL</th><th>OI</th><th className="strike-head">PRICE</th><th>LTP</th><th>BID</th><th>ASK</th><th>VOL</th><th>OI</th>
           </tr></thead>
           <tbody>{chain.strikes.map(row => <tr key={row.strike_price}>
-            <td>{formatSide(row.CE, "ltp")}</td><td>{formatSide(row.CE, "bid")}</td><td>{formatSide(row.CE, "ask")}</td><td>{formatSide(row.CE, "open_interest")}</td>
+            <td>{formatSide(row.CE, "ltp")}</td><td>{formatSide(row.CE, "bid")}</td><td>{formatSide(row.CE, "ask")}</td><td>{formatSide(row.CE, "volume")}</td><td>{formatSide(row.CE, "open_interest")}</td>
             <td className="strike-cell">{fmt(row.strike_price)}</td>
-            <td>{formatSide(row.PE, "ltp")}</td><td>{formatSide(row.PE, "bid")}</td><td>{formatSide(row.PE, "ask")}</td><td>{formatSide(row.PE, "open_interest")}</td>
+            <td>{formatSide(row.PE, "ltp")}</td><td>{formatSide(row.PE, "bid")}</td><td>{formatSide(row.PE, "ask")}</td><td>{formatSide(row.PE, "volume")}</td><td>{formatSide(row.PE, "open_interest")}</td>
           </tr>)}</tbody>
         </table>
       </div>
