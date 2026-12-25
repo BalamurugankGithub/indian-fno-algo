@@ -287,7 +287,7 @@ async def refresh_dhan_instrument_master(request: Request) -> dict:
     if not imported_by or len(imported_by) > 120:
         raise HTTPException(status_code=422, detail="X-Imported-By header is required (max 120 characters)")
     try:
-        csv_content, source_uri = await run_in_threadpool(fetch_dhan_instrument_master)
+        csv_content, source_uri, source_sha256 = await run_in_threadpool(fetch_dhan_instrument_master)
     except DhanInstrumentMasterError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
     report = parse_provider_instrument_master(csv_content)
@@ -299,6 +299,7 @@ async def refresh_dhan_instrument_master(request: Request) -> dict:
                 "validation": report.model_dump(mode="json"),
             },
         )
+    report.source_sha256 = source_sha256
     try:
         result = await run_in_threadpool(
             ProviderInstrumentMasterRepository().save_import,
