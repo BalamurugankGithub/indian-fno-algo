@@ -241,9 +241,9 @@ class PostgresCandleRepository:
             for item in same_expiry:
                 strike = Decimal(item["strike_price"])
                 if moneyness == "ITM":
-                    is_moneyness_match = strike <= spot_price if option_type == "CE" else strike >= spot_price
+                    is_moneyness_match = strike < spot_price if option_type == "CE" else strike > spot_price
                 elif moneyness == "OTM":
-                    is_moneyness_match = strike >= spot_price if option_type == "CE" else strike <= spot_price
+                    is_moneyness_match = strike > spot_price if option_type == "CE" else strike < spot_price
                 else:
                     is_moneyness_match = True
                 if not is_moneyness_match:
