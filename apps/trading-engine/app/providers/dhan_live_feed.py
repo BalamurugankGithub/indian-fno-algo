@@ -91,7 +91,7 @@ class DhanMarketFeedRunner:
         active_ids = self.instrument_repository.get_active_instrument_ids(enabled)
         self.tick_service.refresh_verified_mappings(active_ids)
         instruments = self.tick_service.subscription_instruments(
-            request_code=MarketFeed.Quote
+            request_code=MarketFeed.Full
         )
         if not instruments:
             with self._lock:
@@ -206,6 +206,7 @@ class DhanMarketFeedRunner:
                 "readiness": self.settings.readiness,
                 "auto_start_enabled": self.settings.auto_start,
                 "subscribed_instruments": self._subscribed_count,
+                "subscription_mode": "FULL_DEPTH",
                 "connection_count": self._connection_count,
                 "reconnect_count": self._reconnect_count,
                 "verified_mapping_count": self.tick_service.verified_mapping_count,

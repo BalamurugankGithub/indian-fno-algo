@@ -57,3 +57,18 @@ def test_service_rejects_non_dhan_pipeline():
     pipeline = VerifiedTickPipeline("GROWW", [])
     with pytest.raises(ValueError, match="requires a DHAN"):
         DhanTickIngestionService(repository, pipeline=pipeline)
+
+
+def test_subscription_defaults_to_full_depth_for_executable_quotes():
+    repository = Mock()
+    repository.list_verified_mappings.return_value = {
+        (2, 12345): "NSE:NIFTY:INDEX",
+        (2, 67890): "NSE:OPTION:CONTRACT",
+    }
+    service = DhanTickIngestionService(repository)
+    service.refresh_verified_mappings()
+
+    assert service.subscription_instruments() == [
+        (2, "12345", 21),
+        (2, "67890", 21),
+    ]
