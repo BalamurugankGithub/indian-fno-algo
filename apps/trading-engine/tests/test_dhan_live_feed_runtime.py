@@ -159,7 +159,7 @@ def test_live_feed_runner_fails_closed_without_subscription():
 def test_live_feed_runner_fails_closed_without_verified_mappings(monkeypatch):
     monkeypatch.setattr(
         "app.providers.dhan_live_feed.get_enabled_underlyings",
-        lambda: ["NIFTY"],
+        lambda: [SimpleNamespace(exchange="NSE", symbol="NIFTY")],
     )
     instrument_repository = Mock()
     instrument_repository.get_active_instrument_ids.return_value = {"NSE:NIFTY:INDEX"}
@@ -176,7 +176,7 @@ def test_live_feed_runner_fails_closed_without_verified_mappings(monkeypatch):
         context_factory=Mock(),
     )
     assert runner.start() is False
-    assert runner.status()["status"] == "WAITING_FOR_VERIFIED_MAPPINGS"
+    assert runner.status()["status"] == "WAITING_FOR_VERIFIED_INDEX_MAPPINGS"
     feed_factory.assert_not_called()
 
 
