@@ -422,3 +422,6 @@ body{background:#080f1a}
 .index-candle-table .panel-heading{display:flex;justify-content:space-between;align-items:flex-end;gap:10px}
 @media(max-width:850px){.index-workspace-heading{align-items:flex-start;flex-direction:column}.index-feed-meta{width:100%;justify-content:space-between}.index-chart-toolbar{justify-content:flex-start}.chart-control-group{flex:1 1 100%}}
 @media(max-width:560px){.index-quote-grid{grid-template-columns:1fr}.index-quote-card{padding:14px}.index-chart-panel{padding:14px}.index-chart-heading{flex-direction:column}.index-chart-price-row strong{font-size:1.3rem}.index-chart-footer{flex-direction:column}.index-candle-table .panel-heading{align-items:flex-start;flex-direction:column}}
+
+.chart-zoom-group .chart-chip{min-width:32px;padding-inline:10px}
+.chart-zoom-group .chart-chip:disabled{opacity:.35;cursor:not-allowed}
