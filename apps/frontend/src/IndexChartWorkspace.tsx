@@ -28,8 +28,8 @@ function localRange(days: number) {
   return { start: start.toISOString(), end: end.toISOString() };
 }
 
-function PriceChart({ candles, mode }: { candles: Candle[]; mode: ChartMode }) {
-  const width = Math.max(900, candles.length * (mode === "candles" ? 12 : 4));
+function PriceChart({ candles, mode, zoom }: { candles: Candle[]; mode: ChartMode; zoom: number }) {
+  const width = Math.max(900, candles.length * (mode === "candles" ? 12 : 4) * zoom);
   const height = 340;
   const left = 12, right = width - 12, top = 18, bottom = 278;
   const values = candles.flatMap(c => [Number(c.high), Number(c.low)]).filter(Number.isFinite);
@@ -60,6 +60,7 @@ export default function IndexChartWorkspace() {
   const [selectedId, setSelectedId] = useState("NSE:NIFTY:INDEX");
   const [interval, setInterval] = useState<(typeof intervals)[number]>("5m");
   const [mode, setMode] = useState<ChartMode>("candles");
+  const [zoom, setZoom] = useState(1);
   const [range, setRange] = useState("5d");
   const [candles, setCandles] = useState<Candle[]>([]);
   const [quoteError, setQuoteError] = useState("");
@@ -125,11 +126,11 @@ export default function IndexChartWorkspace() {
       </div>
       <div className="index-chart-toolbar"><div className="chart-control-group"><span>TIMEFRAME</span>{intervals.map(value => <button key={value} className={interval === value ? "chart-chip active" : "chart-chip"} onClick={() => { setInterval(value); setRange(value === "1d" ? "1mo" : value === "1h" ? "3mo" : value === "1m" ? "1d" : value === "3m" ? "2d" : "5d"); }}>{value}</button>)}</div>
         <div className="chart-control-group"><span>RANGE</span>{[["1d","1D"],["2d","2D"],["5d","5D"],["1mo","1M"],["3mo","3M"]].map(([value,label]) => <button key={value} className={range === value ? "chart-chip active" : "chart-chip"} onClick={() => setRange(value)}>{label}</button>)}</div>
-        <div className="chart-control-group chart-mode-group"><span>VIEW</span><button className={mode === "candles" ? "chart-chip active" : "chart-chip"} onClick={() => setMode("candles")}>Candlestick</button><button className={mode === "line" ? "chart-chip active" : "chart-chip"} onClick={() => setMode("line")}>Line</button></div>
+        <div className="chart-control-group chart-mode-group"><span>VIEW</span><button className={mode === "candles" ? "chart-chip active" : "chart-chip"} onClick={() => setMode("candles")}>Candlestick</button><button className={mode === "line" ? "chart-chip active" : "chart-chip"} onClick={() => setMode("line")}>Line</button></div><div className="chart-control-group chart-zoom-group"><span>ZOOM</span><button className="chart-chip" onClick={() => setZoom(value => Math.max(.5, Number((value - .25).toFixed(2))))} disabled={zoom <= .5}>−</button><button className="chart-chip" onClick={() => setZoom(1)}>Reset</button><button className="chart-chip" onClick={() => setZoom(value => Math.min(3, Number((value + .25).toFixed(2))))} disabled={zoom >= 3}>+</button></div>
       </div>
       <div className="chart-legend"><span><i className="legend-up" /> Bullish</span><span><i className="legend-down" /> Bearish</span><span>Bars: {candles.length.toLocaleString("en-IN")}</span><span>Latest bar: {lastBar}</span><span>{chartUpdated ? `Updated ${chartUpdated.toLocaleTimeString("en-IN")}` : ""}</span></div>
       {chartLoading && <div className="chart-message">Loading {interval} candles…</div>}
-      {!chartLoading && candles.length > 0 && <PriceChart candles={candles} mode={mode} />}
+      {!chartLoading && candles.length > 0 && <PriceChart candles={candles} mode={mode} zoom={zoom} />}
       {!chartLoading && candles.length === 0 && <div className="chart-empty"><strong>{chartError ? "Chart data unavailable" : "Waiting for chart data"}</strong><p>{chartError || "Choose a timeframe to load stored market candles."}</p></div>}
       <div className="index-chart-footer"><span>OHLCV · {interval} · Source: Dhan historical API</span><span>Hover a candle to inspect Open / High / Low / Close / Volume.</span></div>
     </div>
