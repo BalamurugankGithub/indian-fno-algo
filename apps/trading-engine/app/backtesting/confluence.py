@@ -142,6 +142,8 @@ def run_confluence_backtest(request: ConfluenceBacktestRequest) -> dict:
             "signal_timing": "completed candle close",
             "fill_timing": "next candle open",
             "quantity_basis": "caller-supplied units",
+            "capital": "long option premium and entry costs are reserved from available cash; unaffordable entries reject the backtest",
+            "equity_valuation": "available cash plus open long-option market value; final position liquidated at final candle close",
             "slippage_bps": str(costs.slippage_bps),
             "brokerage_and_taxes": "configured cost model applied to each side",
             "stop_and_target": "confluence signals use close-confirmed reference levels; no intrabar stop fill is assumed",
