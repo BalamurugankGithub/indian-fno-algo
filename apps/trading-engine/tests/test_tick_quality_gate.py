@@ -46,7 +46,7 @@ def test_tick_quality_gate_normalizes_to_utc_and_accepts_fresh_tick():
     gate = TickQualityGate()
     local = tick().model_copy(update={"timestamp": NOW.astimezone(timezone(timedelta(hours=5, minutes=30)))})
     accepted = gate.accept(local, observed_at=NOW)
-    assert accepted.timestamp.tzinfo == timezone.utc
+    assert accepted.timestamp.tzinfo == timezone.utc\n    assert accepted.received_at == NOW
 
 
 def test_tick_quality_gate_rejects_stale_and_future_ticks_without_advancing_watermark():
@@ -55,7 +55,7 @@ def test_tick_quality_gate_rejects_stale_and_future_ticks_without_advancing_wate
         gate.accept(tick(seconds=-6), observed_at=NOW)
     with pytest.raises(ValueError, match="future"):
         gate.accept(tick(seconds=2), observed_at=NOW)
-    assert gate.accept(tick(), observed_at=NOW) == tick()
+    accepted = gate.accept(tick(), observed_at=NOW)\n    assert accepted.timestamp == tick().timestamp\n    assert accepted.received_at == NOW
 
 
 def test_tick_quality_gate_rejects_duplicates_and_out_of_order_ticks():
@@ -83,3 +83,4 @@ def test_tick_quality_gate_tracks_instruments_independently_and_can_reset():
     gate.reset("NSE:NIFTY:INDEX")
     assert gate.accept(tick(seconds=0), observed_at=NOW) == tick()
     gate.reset()
+\n\ndef test_old_last_trade_time_is_accepted_when_quote_was_just_received():\n    gate = TickQualityGate(max_age=timedelta(seconds=5))\n    old_ltt = tick(seconds=-3600)\n    accepted = gate.accept(old_ltt, observed_at=NOW)\n    assert accepted.timestamp == NOW - timedelta(hours=1)\n    assert accepted.received_at == NOW\n
