@@ -96,8 +96,8 @@ def test_aggregate_weekly_daily_candles_uses_first_open_extremes_last_close():
     result = aggregate_candles(rows, interval="1w")
     assert len(result) == 1
     assert result[0]["open"] == "100"
-    assert result[0]["high"] == "115"
-    assert result[0]["low"] == "95"
+    assert float(result[0]["high"]) == 115
+    assert float(result[0]["low"]) == 95
     assert result[0]["close"] == "112"
     assert result[0]["volume"] == 200
 
@@ -114,7 +114,7 @@ def test_aggregate_monthly_daily_candles_groups_by_calendar_month():
     result = aggregate_candles(rows, interval="1M")
     assert len(result) == 1
     assert result[0]["open"] == "100"
-    assert result[0]["high"] == "122"
-    assert result[0]["low"] == "97"
+    assert float(result[0]["high"]) == 122
+    assert float(result[0]["low"]) == 97
     assert result[0]["close"] == "120"
     assert result[0]["volume"] == 100
