@@ -144,3 +144,17 @@ added to an operator review queue at the daily lifecycle run. Review them with
 The queue is idempotent and does not close positions, calculate settlement
 value, change cash/P&L, or submit an order. A verified expiry settlement-price
 workflow is still required before any position can be resolved.
+
+
+## Multi-indicator confluence signals
+
+A configurable long-only confluence strategy is available through
+`POST /api/v1/strategies/confluence/signals` (also forwarded by the Java
+gateway). It combines fast/slow EMA trend, an RSI entry band, optional
+session-VWAP confirmation, and ATR-based reference stop/target levels with a
+close-confirmed trailing stop. Periods, RSI thresholds, VWAP requirement and
+ATR multiples are request-configurable.
+
+Signals are research outputs only. Reference levels are based on the signal
+close and must be recalculated against an actual next-candle fill before any
+paper order. The endpoint does not submit or simulate orders.
