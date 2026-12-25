@@ -102,3 +102,85 @@ def test_provider_master_lookup_returns_unverified_status(monkeypatch):
     assert response.status_code == 200
     assert response.json()["trust_status"] == "UNVERIFIED_SOURCE"
     assert response.json()["verification_performed"] is False
+
+
+def test_verification_is_disabled_without_server_side_review_secret(monkeypatch):
+    monkeypatch.delenv("INSTRUMENT_MASTER_REVIEW_TOKEN", raising=False)
+    response = client.post(
+        "/api/v1/provider-instrument-masters/00000000-0000-0000-0000-000000000001/verify",
+        json={
+            "row_numbers": [2],
+            "rationale": "Reviewed against official master",
+            "acknowledge_unsigned_source": True,
+        },
+        headers={"X-Reviewed-By": "operator", "X-Review-Token": "anything"},
+    )
+    assert response.status_code == 503
+    assert "not configured" in response.json()["detail"]
+
+
+def test_verification_rejects_invalid_operator_token(monkeypatch):
+    monkeypatch.setenv("INSTRUMENT_MASTER_REVIEW_TOKEN", "server-side-secret")
+    response = client.post(
+        "/api/v1/provider-instrument-masters/00000000-0000-0000-0000-000000000001/verify",
+        json={
+            "row_numbers": [2],
+            "rationale": "Reviewed against official master",
+            "acknowledge_unsigned_source": True,
+        },
+        headers={"X-Reviewed-By": "operator", "X-Review-Token": "wrong"},
+    )
+    assert response.status_code == 403
+
+
+def test_verification_requires_explicit_unsigned_source_acknowledgement(monkeypatch):
+    monkeypatch.setenv("INSTRUMENT_MASTER_REVIEW_TOKEN", "server-side-secret")
+    captured = {}
+
+    def verify(self, **kwargs):
+        captured.update(kwargs)
+        raise ValueError("Explicit acknowledgement of the unsigned source is required")
+
+    monkeypatch.setattr(ProviderInstrumentMasterRepository, "verify_reconciled_rows", verify)
+    response = client.post(
+        "/api/v1/provider-instrument-masters/00000000-0000-0000-0000-000000000001/verify",
+        json={
+            "row_numbers": [2],
+            "rationale": "Reviewed against official master",
+            "acknowledge_unsigned_source": False,
+        },
+        headers={"X-Reviewed-By": "reviewer-1", "X-Review-Token": "server-side-secret"},
+    )
+    assert response.status_code == 409
+    assert captured["acknowledge_unsigned_source"] is False
+    assert captured["reviewed_by"] == "reviewer-1"
+
+
+def test_verification_endpoint_returns_approved_audit_result(monkeypatch):
+    monkeypatch.setenv("INSTRUMENT_MASTER_REVIEW_TOKEN", "server-side-secret")
+
+    def verify(self, **kwargs):
+        assert kwargs["row_numbers"] == [2]
+        assert kwargs["reviewed_by"] == "reviewer-1"
+        return {
+            "status": "VERIFIED",
+            "approved_rows": [{"row_number": 2, "instrument_id": "NSE:NIFTY:CONTRACT"}],
+            "trust_status": "OFFICIAL_HTTPS_UNSIGNED",
+            "verification_method": "OPERATOR_REVIEW",
+            "verification_performed": True,
+        }
+
+    monkeypatch.setattr(ProviderInstrumentMasterRepository, "verify_reconciled_rows", verify)
+    response = client.post(
+        "/api/v1/provider-instrument-masters/00000000-0000-0000-0000-000000000001/verify",
+        json={
+            "row_numbers": [2],
+            "rationale": "Checked expiry, strike, lot and tick",
+            "acknowledge_unsigned_source": True,
+        },
+        headers={"X-Reviewed-By": "reviewer-1", "X-Review-Token": "server-side-secret"},
+    )
+    assert response.status_code == 200
+    assert response.json()["trust_status"] == "OFFICIAL_HTTPS_UNSIGNED"
+    assert response.json()["verification_method"] == "OPERATOR_REVIEW"
+    assert response.json()["verification_performed"] is True
