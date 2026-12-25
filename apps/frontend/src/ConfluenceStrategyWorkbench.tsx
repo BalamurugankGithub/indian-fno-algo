@@ -25,7 +25,12 @@ type BacktestResponse = {
 };
 type WalkForwardResponse = {
   fold_count: number;
-  out_of_sample_summary: Record<string, string | number | boolean | null>;
+  out_of_sample_summary: {
+    net_pnl: string; trade_count: number; win_rate: string;
+    profit_factor: string | null; max_fold_drawdown: string;
+    total_costs: string; gross_pnl: string;
+    capital_per_fold: string; capital_resets_each_fold: boolean;
+  };
   folds: Array<{
     fold: number; training_start: string; training_end: string;
     validation_start: string; validation_end: string;
@@ -304,7 +309,7 @@ export default function ConfluenceStrategyWorkbench() {
       {walkForward && <div className="backtest-results walk-forward-results">
         <h3>Out-of-sample walk-forward results</h3>
         <div className="explorer-stats result-stats">
-          <div><span className="eyebrow">VALIDATION NET P&amp;L</span><strong className={Number(walkForward.out_of_sample_summary.net_pnl) >= 0 ? "up" : "down"}>₹{display(walkForward.out_of_sample_summary.net_pnl as string)}</strong></div>
+          <div><span className="eyebrow">VALIDATION NET P&amp;L</span><strong className={Number(walkForward.out_of_sample_summary.net_pnl) >= 0 ? "up" : "down"}>₹{display(walkForward.out_of_sample_summary.net_pnl)}</strong></div>
           <div><span className="eyebrow">FOLDS</span><strong>{walkForward.fold_count}</strong></div>
           <div><span className="eyebrow">VALIDATION TRADES</span><strong>{display(walkForward.out_of_sample_summary.trade_count)}</strong></div>
           <div><span className="eyebrow">WIN RATE</span><strong>{display(Number(walkForward.out_of_sample_summary.win_rate) * 100)}%</strong></div>
