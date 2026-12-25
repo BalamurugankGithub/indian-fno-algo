@@ -1159,7 +1159,14 @@ async def get_dhan_index_history(
                 "instrument": "INDEX", "expiryCode": 0, "oi": False,
                 "fromDate": first.isoformat(), "toDate": last.isoformat(),
             }
-        response = await client.post(endpoint, headers={"access-token": settings.access_token, "Content-Type": "application/json"}, json=payload)
+        response = None
+        for attempt in range(4):
+            response = await client.post(endpoint, headers={"access-token": settings.access_token, "Content-Type": "application/json"}, json=payload)
+            if response.status_code not in {429, 500, 502, 503, 504} or attempt == 3:
+                break
+            retry_after = response.headers.get("Retry-After")
+            delay = min(8.0, float(retry_after)) if retry_after and retry_after.replace(".", "", 1).isdigit() else 0.5 * (2 ** attempt)
+            await asyncio.sleep(delay)
         response.raise_for_status()
         body = response.json()
         if not isinstance(body, dict) or str(body.get("status", "success")).lower() not in {"success", "true", "200"}:
@@ -1198,8 +1205,9 @@ async def get_dhan_index_history(
         "provider_id": "DHAN", "instrument_id": instrument_id, "interval": interval.value,
         "count": len(rows), "candles": rows, "source": "DHAN_HISTORICAL_API",
         "source_interval": source_interval, "request_batches": len(request_dates),
-        "available_history_start": (datetime.now(ist).date() - timedelta(days=365 * INTRADAY_HISTORY_YEARS)).isoformat() if is_intraday else NIFTY_HISTORY_START.isoformat(),
-        "available_history_end": datetime.now(ist).date().isoformat(),
+        "available_history_start": rows[0]["timestamp"] if rows else None,
+        "available_history_end": rows[-1]["timestamp"] if rows else None,
+        "documented_retention_start": (datetime.now(ist).date() - timedelta(days=365 * INTRADAY_HISTORY_YEARS)).isoformat() if is_intraday else NIFTY_HISTORY_START.isoformat(),
         "timezone": "Asia/Kolkata", "read_only": True,
     }
 
