@@ -166,3 +166,15 @@ The confluence request also accepts optional higher-timeframe candles and an
 later than the current strategy candle close, preventing incomplete-bar
 look-ahead. Both confirmation fields must be supplied together, and the
 confirmation interval must be strictly higher than the strategy interval.
+
+
+## Confluence strategy backtesting
+
+`POST /api/v1/backtests/confluence/run` accepts the same confluence strategy
+configuration and ordered candle series, plus starting capital, quantity and a
+brokerage/tax/slippage cost model. Signals confirmed at a candle close are
+filled only at the next candle open. Trades, gross/net P&L, total costs, win
+rate, profit factor, max drawdown and equity curve are returned. A final-bar
+signal without a following candle is not filled; any open position is
+liquidated at the final candle close. This is a deterministic backtest, not
+paper or live order execution.
