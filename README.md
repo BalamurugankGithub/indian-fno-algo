@@ -25,7 +25,8 @@ Candidate broker integrations are Dhan, Groww, Lemonn and INDmoney. Their API av
 2. Canonical market-data contracts, configurable instrument universe and persistence foundation
 3. Java–Python API gateway integration
 4. Historical market-data ingestion and quality validation
-5. Technical indicators (EMA, RSI, session VWAP, ATR)\n6. Strategy modules
+5. Technical indicators (EMA, RSI, session VWAP, ATR)
+6. Strategy modules
 7. Realistic backtesting with brokerage, statutory charges, slippage, and execution assumptions
 8. Dashboard and paper trading
 9. Broker adapter integration after official capability and eligibility checks
@@ -51,7 +52,11 @@ and the synthetic sample at
 The Python service validates and transactionally persists accepted candles in PostgreSQL. Spring Boot now provides a gateway for CSV validation/import, candle retrieval and enabled-underlying lookup. Live order execution is not implemented.
 
 
-## Historical backtesting\n\nThe first backtesting release supports configurable EMA crossovers over PostgreSQL candle history through `POST /api/v1/backtests/run` (also exposed by Spring Boot). Signals are filled at the next candle open with configurable slippage and cost assumptions. See [the backtesting guide](docs/architecture/historical-backtesting.md). Costs default to zero and must be configured using the applicable broker and statutory schedule. This simulator is research-only; it does not place orders.\n\n## Technical indicators
+## Historical backtesting
+
+The first backtesting release supports configurable EMA crossovers over PostgreSQL candle history through `POST /api/v1/backtests/run` (also exposed by Spring Boot). Signals are filled at the next candle open with configurable slippage and cost assumptions. See [the backtesting guide](docs/architecture/historical-backtesting.md). Costs default to zero and must be configured using the applicable broker and statutory schedule. This simulator is research-only; it does not place orders.
+
+## Technical indicators
 
 The Python engine provides configurable EMA, Wilder RSI, India-session VWAP and Wilder ATR calculations through `POST /api/v1/indicators/calculate`. The Spring Boot API gateway exposes the same route. See [the indicator guide](docs/architecture/technical-indicators.md). Indicator warm-up values are null; indicators are not trading signals.
 
@@ -80,7 +85,8 @@ capital-usage limits. Long options reserve premium; futures and short options
 require an externally sourced per-lot margin value. The calculation does not
 place orders and is not yet connected to broker account positions. See
 [the F&O risk management guide](docs/architecture/fno-risk-management.md).
-\n## Paper trading
+
+## Paper trading
 
 A PostgreSQL-backed paper account, pending-order lifecycle, candle-driven simulated fills, risk checks, stop/target exits and persistent order/position/trade ledger are available through the `/api/v1/paper` endpoints. Initial scope is registered long-option contracts only; no live broker execution is exposed. See [paper trading](docs/architecture/paper-trading.md).
 
@@ -90,7 +96,7 @@ A versioned EMA-crossover signal endpoint is available at `POST /api/v1/strategi
 
 ## Derivative contract backtesting
 
-The research engine supports lot-sized historical backtests for registered long-option contracts (CE and PE) using actual imported contract candles. It reads expiry, strike, option type and lot size from the PostgreSQL contract registry and exposes `POST /api/v1/backtests/derivatives/run`. Futures, short options, expiry settlement and live execution are not supported. See [derivative backtesting](docs/architecture/derivative-backtesting.md).
+The research engine supports lot-sized historical backtests for registered long-option contracts (CE and PE) using imported contract candles. The legacy EMA endpoint is `POST /api/v1/backtests/derivatives/run`; the configurable confluence endpoint is `POST /api/v1/backtests/derivatives/confluence/run`. Both derive quantity from registered lot size. Confluence backtests reserve option premium and entry costs from available capital, reject unaffordable entries, validate intraday candles against the regular 09:15–15:30 Asia/Kolkata session, and enforce the registered expiry-date boundary. No expiry settlement, futures/short-option execution or live orders are supported. See [derivative backtesting](docs/architecture/derivative-backtesting.md).
 
 
 
@@ -226,3 +232,10 @@ The dashboard confluence workbench also exposes walk-forward validation:
 choose training and validation bar counts, then run a two-set EMA parameter
 comparison. It displays per-fold selected parameters and out-of-sample results;
 capital resets independently for each validation fold.
+
+
+## Current research validation boundaries
+
+The confluence walk-forward endpoint evaluates bounded parameter sets on rolling training windows and reports separate out-of-sample validation folds. Each fold starts with independent capital; validation windows do not overlap. This is a research diagnostic, not a guarantee of future performance. Configure brokerage, statutory charges and slippage using the applicable broker/exchange schedule; the cost model does not assume a universal fee schedule.
+
+Intraday derivative candle validation enforces regular session clock boundaries only. Exchange holidays, special sessions, liquidity, bid/ask spreads, market impact and expiry settlement are not inferred or simulated. All current strategy and backtesting endpoints remain research-only; paper/live broker order execution is not enabled by these changes.
