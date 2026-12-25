@@ -11,6 +11,7 @@ class MarketTick(BaseModel):
     model_config = ConfigDict(extra="forbid")
     instrument_id: str = Field(min_length=1, max_length=100)
     timestamp: datetime
+    received_at: datetime | None = None
     last_price: Decimal = Field(gt=0)
     bid_price: Decimal | None = Field(default=None, gt=0)
     ask_price: Decimal | None = Field(default=None, gt=0)
@@ -29,6 +30,8 @@ class MarketTick(BaseModel):
     def validate_snapshot(self):
         if self.timestamp.tzinfo is None or self.timestamp.utcoffset() is None:
             raise ValueError("timestamp must include a timezone")
+        if self.received_at is not None and (self.received_at.tzinfo is None or self.received_at.utcoffset() is None):
+            raise ValueError("received_at must include a timezone")
 
         if (self.bid_price is None) != (self.ask_price is None):
             raise ValueError("bid_price and ask_price must be provided together")
