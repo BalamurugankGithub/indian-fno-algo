@@ -55,6 +55,7 @@ from app.ingestion.provider_instrument_master import parse_provider_instrument_m
 from app.storage.provider_instrument_master import ProviderInstrumentMasterRepository
 from app.ingestion.dhan_instrument_master import fetch_dhan_instrument_master, DhanInstrumentMasterError, DHAN_COMPACT_MASTER_URL
 from app.storage.postgres_candles import PostgresCandleRepository
+from app.storage.database_inventory import get_database_inventory
 from app.storage.paper_trading import PaperTradingRepository
 from app.universe import get_enabled_underlyings, load_universe
 from app.jobs.contract_lifecycle import daily_contract_lifecycle_scheduler
@@ -1455,3 +1456,12 @@ def calculate_indicators(request: IndicatorCalculationRequest) -> dict:
         "count": len(rows),
         "candles": rows,
     }
+
+
+@app.get("/api/v1/operations/database")
+def database_inventory() -> dict:
+    """Read-only database size and largest-table diagnostics; never deletes data."""
+    try:
+        return get_database_inventory()
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
