@@ -49,7 +49,7 @@ from app.ingestion.nse_fo_contract_master import (
     decompress_nse_contract_master, parse_nse_fo_contract_master,
 )
 from app.storage.nse_fo_contract_master import NseFoContractMasterRepository
-from app.ingestion.nse_fo_bhavcopy import parse_nse_bhavcopy_zip, BhavCopyError
+from app.ingestion.nse_fo_bhavcopy import parse_nse_bhavcopy_zip, BhavCopyError, MAX_COMPRESSED_BYTES
 from app.storage.nse_fo_bhavcopy import NseBhavCopyRepository
 from app.ingestion.provider_instrument_master import parse_provider_instrument_master
 from app.storage.provider_instrument_master import ProviderInstrumentMasterRepository
@@ -375,7 +375,17 @@ async def import_nse_fo_bhavcopy(request: Request) -> dict:
     content_type = request.headers.get("content-type", "").split(";", 1)[0].strip().lower()
     if content_type not in {"application/zip", "application/x-zip-compressed", "application/octet-stream"}:
         raise HTTPException(status_code=415, detail="Send the original ZIP file with Content-Type: application/zip")
-    payload = await request.body()
+    content_length = request.headers.get("content-length")
+    if content_length and content_length.isdigit() and int(content_length) > MAX_COMPRESSED_BYTES:
+        raise HTTPException(status_code=413, detail="BhavCopy ZIP exceeds the 16 MiB compressed limit")
+    chunks = []
+    received = 0
+    async for chunk in request.stream():
+        received += len(chunk)
+        if received > MAX_COMPRESSED_BYTES:
+            raise HTTPException(status_code=413, detail="BhavCopy ZIP exceeds the 16 MiB compressed limit")
+        chunks.append(chunk)
+    payload = b"".join(chunks)
     try:
         report = parse_nse_bhavcopy_zip(payload)
     except BhavCopyError as exc:
@@ -401,6 +411,7 @@ async def import_nse_fo_bhavcopy(request: Request) -> dict:
         "inserted_rows": result["inserted_rows"],
         "duplicate_source": result["duplicate_source"],
         "same_day_contract_master_found": result.get("same_day_contract_master_found", False),
+        "same_day_master_matched_rows": result.get("same_day_master_matched_rows", 0),
         "data_semantics": "RAW_EOD_ONLY; no intraday candles, canonical instruments, provider mappings, or orders created",
     }
 
