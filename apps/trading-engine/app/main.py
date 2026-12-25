@@ -208,6 +208,36 @@ def provider_status() -> dict:
     }
 
 
+
+@app.get("/api/v1/market-data/quotes")
+def latest_market_quotes() -> dict:
+    """Return latest verified live ticks for configured underlyings only."""
+    underlyings = get_enabled_underlyings()
+    runner = getattr(app.state, "dhan_feed_runner", None)
+    feed = runner.status() if runner is not None else {"status": "NOT_CONNECTED"}
+    ticks = runner.latest_ticks() if runner is not None else []
+    by_id = {item["instrument_id"]: item for item in ticks}
+    quotes = []
+    for underlying in underlyings:
+        instrument_id = f"{underlying.exchange}:{underlying.symbol}:INDEX"
+        quotes.append({
+            "instrument_id": instrument_id,
+            "symbol": underlying.symbol,
+            "display_name": underlying.display_name,
+            "exchange": underlying.exchange,
+            "quote": by_id.get(instrument_id),
+        })
+    return {
+        "provider_id": "DHAN",
+        "feed_status": feed.get("status", "UNKNOWN"),
+        "connection_count": feed.get("connection_count", 0),
+        "accepted_ticks": feed.get("accepted_ticks", 0),
+        "last_message_at": feed.get("last_message_at"),
+        "quotes": quotes,
+        "live_order_execution": "DISABLED",
+    }
+
+
 @app.get("/health")
 def health() -> dict[str, str]:
     return {"status": "UP", "service": "trading-engine", "mode": "development"}
