@@ -130,6 +130,7 @@ def provider_status() -> dict:
     )
     start_error = getattr(app.state, "dhan_feed_start_error", None)
     if start_error:
+        feed_status["status"] = "STARTUP_ERROR"
         feed_status["startup_error"] = start_error
     return {
         "providers": [
