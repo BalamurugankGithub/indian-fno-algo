@@ -1,0 +1,150 @@
+from datetime import datetime, timezone
+from unittest.mock import Mock
+
+from app.contracts.market_tick import MarketTick
+from app.providers.dhan import DhanSettings
+from app.providers.dhan_live_feed import DhanMarketFeedRunner
+
+
+NOW = datetime.now(timezone.utc)
+
+
+class FakeThread:
+    def is_alive(self):
+        return False
+
+
+class FakeFeed:
+    instances = []
+
+    def __init__(self, context, instruments, *, version, on_connect, on_message, on_close, on_error):
+        self.context = context
+        self.instruments = instruments
+        self.version = version
+        self.on_connect = on_connect
+        self.on_message = on_message
+        self.on_close = on_close
+        self.on_error = on_error
+        self.__class__.instances.append(self)
+
+    def start(self):
+        self.on_connect(self)
+        return FakeThread()
+
+    def emit(self, packet):
+        self.on_message(self, packet)
+
+    def close_connection(self):
+        self.on_close(self)
+
+
+class FakeTickService:
+    verified_mapping_count = 1
+
+    def refresh_verified_mappings(self, instrument_ids):
+        self.instrument_ids = instrument_ids
+
+    def subscription_instruments(self, *, request_code):
+        self.request_code = request_code
+        return [(2, "12345", request_code)]
+
+    def ingest_packet(self, packet, *, observed_at):
+        assert packet == b"valid-packet"
+        return MarketTick(
+            instrument_id="NSE:NIFTY:INDEX",
+            timestamp=NOW,
+            last_price="25100.5",
+        )
+
+
+def ready_settings(**overrides):
+    values = {
+        "enabled": True,
+        "data_api_subscribed": True,
+        "client_id": "client-123",
+        "access_token": "secret-token",
+        "auto_start": True,
+    }
+    values.update(overrides)
+    return DhanSettings(**values)
+
+
+def test_live_feed_runner_starts_only_with_verified_instruments_and_emits_ticks(monkeypatch):
+    FakeFeed.instances.clear()
+    monkeypatch.setattr(
+        "app.providers.dhan_live_feed.get_enabled_underlyings",
+        lambda: ["NIFTY"],
+    )
+    instrument_repository = Mock()
+    instrument_repository.get_active_instrument_ids.return_value = {"NSE:NIFTY:INDEX"}
+    tick_service = FakeTickService()
+    runner = DhanMarketFeedRunner(
+        settings=ready_settings(),
+        instrument_repository=instrument_repository,
+        tick_service=tick_service,
+        feed_factory=FakeFeed,
+        context_factory=lambda client_id, token: (client_id, token),
+    )
+
+    assert runner.start() is True
+    feed = FakeFeed.instances[-1]
+    assert feed.version == "v2"
+    assert feed.instruments == [(2, "12345", 17)]
+    assert runner.status()["status"] == "CONNECTED"
+
+    feed.emit(b"valid-packet")
+    tick = runner.get_tick(timeout=0.1)
+    assert tick.instrument_id == "NSE:NIFTY:INDEX"
+    assert runner.status()["accepted_ticks"] == 1
+
+    runner.stop()
+    assert runner.status()["status"] == "STOPPED"
+
+
+def test_live_feed_runner_fails_closed_without_subscription():
+    feed_factory = Mock()
+    runner = DhanMarketFeedRunner(
+        settings=ready_settings(data_api_subscribed=False),
+        feed_factory=feed_factory,
+        context_factory=Mock(),
+    )
+    assert runner.start() is False
+    assert runner.status()["status"] == "SUBSCRIPTION_REQUIRED"
+    feed_factory.assert_not_called()
+
+
+def test_live_feed_runner_fails_closed_without_verified_mappings(monkeypatch):
+    monkeypatch.setattr(
+        "app.providers.dhan_live_feed.get_enabled_underlyings",
+        lambda: ["NIFTY"],
+    )
+    instrument_repository = Mock()
+    instrument_repository.get_active_instrument_ids.return_value = {"NSE:NIFTY:INDEX"}
+    tick_service = FakeTickService()
+    tick_service.verified_mapping_count = 0
+    tick_service.subscription_instruments = lambda **kwargs: []
+    feed_factory = Mock()
+
+    runner = DhanMarketFeedRunner(
+        settings=ready_settings(),
+        instrument_repository=instrument_repository,
+        tick_service=tick_service,
+        feed_factory=feed_factory,
+        context_factory=Mock(),
+    )
+    assert runner.start() is False
+    assert runner.status()["status"] == "WAITING_FOR_VERIFIED_MAPPINGS"
+    feed_factory.assert_not_called()
+
+
+def test_live_feed_runner_redacts_credentials_from_errors():
+    runner = DhanMarketFeedRunner(
+        settings=ready_settings(),
+        feed_factory=FakeFeed,
+        context_factory=Mock(),
+    )
+    runner._on_error(None, RuntimeError("failure token=secret-token client=client-123"))
+    status = runner.status()
+    assert "secret-token" not in status["last_error"]
+    assert "client-123" not in status["last_error"]
+    assert status["credentials_exposed"] is False
