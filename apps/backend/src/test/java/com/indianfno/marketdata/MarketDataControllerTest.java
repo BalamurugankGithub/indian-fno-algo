@@ -261,4 +261,19 @@ class MarketDataControllerTest {
                 .andExpect(content().json("{\"contract\":{\"lot_size\":65},\"summary\":{\"trade_count\":1}}"));
     }
 
+
+    @Test
+    void optionContractSelectionEndpointForwardsJsonRequest() throws Exception {
+        when(tradingEngine.selectOptionContract(anyString()))
+                .thenReturn(ResponseEntity.ok()
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .body("{\\"selection_method\\":\\"NEAREST_EXPIRY_ATM\\",\\"selected_contract\\":{\\"lot_size\\":65}}"));
+
+        mvc.perform(post("/api/v1/contracts/select-option")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\\"underlying\\":\\"NIFTY\\",\\"option_type\\":\\"CE\\",\\"spot_price\\":\\"22000\\"}"))
+                .andExpect(status().isOk())
+                .andExpect(content().json("{\\"selection_method\\":\\"NEAREST_EXPIRY_ATM\\",\\"selected_contract\\":{\\"lot_size\\":65}}"));
+    }
+
 }
