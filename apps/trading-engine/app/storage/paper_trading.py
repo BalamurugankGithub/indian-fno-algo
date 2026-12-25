@@ -37,9 +37,11 @@ class PaperTradingRepository:
             SELECT instrument_id, exchange, segment, instrument_type,
                    trading_symbol, underlying_symbol, expiry_date,
                    strike_price, option_type, lot_size, tick_size, is_active
-            FROM instruments WHERE instrument_id = %s AND segment = 'DERIVATIVES'
+            FROM instruments
+            WHERE instrument_id = %s AND segment = 'DERIVATIVES'
+              AND (expiry_date IS NULL OR expiry_date >= %s)
             """,
-            (contract_id,),
+            (contract_id, datetime.now(IST).date()),
         ).fetchone()
         return Instrument.model_validate(row) if row else None
 
