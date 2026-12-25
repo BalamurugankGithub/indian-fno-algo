@@ -34,9 +34,12 @@ class DhanCandleIngestionWorker:
         self.enabled_underlyings = list(
             enabled_underlyings if enabled_underlyings is not None else get_enabled_underlyings()
         )
+        normalized_intervals = (
+            self.DEFAULT_INTERVALS if intervals is None else intervals
+        )
         self.aggregators = {
-            interval: TickCandleAggregator(interval)
-            for interval in (intervals or self.DEFAULT_INTERVALS)
+            CandleInterval(interval): TickCandleAggregator(interval)
+            for interval in normalized_intervals
         }
         self._pending: deque[Candle] = deque()
         self._stop = Event()
