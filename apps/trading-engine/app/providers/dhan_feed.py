@@ -62,7 +62,8 @@ def parse_dhan_packet(
             "last_quantity": fields[5], "cumulative_volume": fields[8],
             "open_interest": fields[11], "open": Decimal(str(fields[14])),
             "close": Decimal(str(fields[15])), "high": Decimal(str(fields[16])),
-            "low": Decimal(str(fields[17])), "bid_price": bid, "ask_price": ask,\n            "bid_quantity": bid_quantity, "ask_quantity": ask_quantity,
+            "low": Decimal(str(fields[17])), "bid_price": bid, "ask_price": ask,
+            "bid_quantity": bid_quantity, "ask_quantity": ask_quantity,
         }
     else:
         raise ValueError(f"Unsupported Dhan market-feed packet type: {packet_type}")
