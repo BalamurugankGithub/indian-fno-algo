@@ -611,6 +611,7 @@ def test_quote_entry_requires_account_opt_in_and_fills_at_ask(repository):
         target_price=Decimal("120"),
     ), enabled)
     received_at = datetime(2027, 1, 4, 3, 45, tzinfo=timezone.utc)
+    assert repository.account_summary(ACCOUNT_ID)["live_quote_enabled"] is False
 
     with pytest.raises(ValueError, match="not explicitly enabled"):
         repository.process_quote(
