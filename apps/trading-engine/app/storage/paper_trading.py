@@ -31,11 +31,11 @@ def _validate_paper_candle_session(candle: Candle) -> None:
     start of the exchange date rather than at the market close. Exchange
     holidays and special sessions are not inferred by this clock-only guard.
     """
-    if candle.interval == CandleInterval.ONE_DAY:
-        return
     local_timestamp = candle.timestamp.astimezone(IST)
     if local_timestamp.weekday() >= 5:
         raise ValueError("Paper candle is outside the regular trading session: weekends are not trading days")
+    if candle.interval == CandleInterval.ONE_DAY:
+        return
     if not time(9, 15) <= local_timestamp.time().replace(tzinfo=None) < time(15, 30):
         raise ValueError("Paper candle is outside the regular trading session (09:15–15:30 Asia/Kolkata)")
 
