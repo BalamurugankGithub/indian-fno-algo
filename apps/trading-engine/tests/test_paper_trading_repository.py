@@ -586,13 +586,13 @@ def test_expired_open_paper_position_is_flagged_without_auto_settlement(reposito
 
 
 
-def quote_tick(received_at, *, bid="100.00", ask="100.05",
+def quote_tick(received_at, *, bid="100.00", ask="100.05", last_price="100",
                bid_quantity=100, ask_quantity=100) -> MarketTick:
     return MarketTick(
         instrument_id=CONTRACT_ID,
         timestamp=received_at - timedelta(hours=1),
         received_at=received_at,
-        last_price=Decimal("100"),
+        last_price=Decimal(last_price),
         bid_price=Decimal(bid),
         ask_price=Decimal(ask),
         bid_quantity=bid_quantity,
@@ -745,3 +745,44 @@ def test_quote_processor_rejects_stale_receipt_time(repository):
             enabled,
             observed_at=now,
         )
+
+
+
+def test_quote_target_waits_until_slipped_bid_can_fill_at_target(repository):
+    enabled = get_enabled_underlyings()
+    repository.submit_entry(PaperEntryOrderRequest(
+        account_id=ACCOUNT_ID,
+        client_order_id="quote-target-entry",
+        contract_id=CONTRACT_ID,
+        lots=1,
+        stop_loss_price=Decimal("90"),
+        target_price=Decimal("120"),
+    ), enabled)
+    repository.set_quote_execution_enabled(ACCOUNT_ID, True)
+    received_at = datetime(2027, 1, 4, 3, 45, tzinfo=timezone.utc)
+    repository.process_quote(
+        ACCOUNT_ID, quote_tick(received_at), enabled, observed_at=received_at
+    )
+
+    near_target_time = received_at + timedelta(seconds=1)
+    near_target = repository.process_quote(
+        ACCOUNT_ID,
+        quote_tick(near_target_time, bid="120.00", ask="120.05", last_price="120.00"),
+        enabled,
+        observed_at=near_target_time,
+    )
+    assert near_target["automatic_exit_order_ids"] == []
+    assert near_target["waiting_orders"][0]["reason"] == "TARGET_NOT_EXECUTABLE_AFTER_SLIPPAGE"
+    assert len(repository.list_positions(ACCOUNT_ID)) == 1
+
+    target_time = near_target_time + timedelta(seconds=1)
+    target = repository.process_quote(
+        ACCOUNT_ID,
+        quote_tick(target_time, bid="120.10", ask="120.15", last_price="120.10"),
+        enabled,
+        observed_at=target_time,
+    )
+    assert len(target["automatic_exit_order_ids"]) == 1
+    assert repository.list_positions(ACCOUNT_ID) == []
+    closed = repository.list_positions(ACCOUNT_ID, open_only=False)[0]
+    assert closed["exit_price"] >= Decimal("120")
