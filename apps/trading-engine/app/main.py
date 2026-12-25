@@ -1126,6 +1126,12 @@ async def get_dhan_index_history(
         CandleInterval.THIRTY_MINUTES: "5",
         CandleInterval.ONE_HOUR: "60",
     }.get(interval)
+    if not is_intraday and requested_end.date() < NIFTY_HISTORY_START:
+        raise HTTPException(status_code=422, detail={
+            "message": "The requested date range is before the published NIFTY 50 historical series start.",
+            "available_from": NIFTY_HISTORY_START.isoformat(),
+            "requested_interval": interval.value,
+        })
     if is_intraday:
         earliest = (datetime.now(ist).date() - timedelta(days=365 * INTRADAY_HISTORY_YEARS))
         if requested_start.date() < earliest:
