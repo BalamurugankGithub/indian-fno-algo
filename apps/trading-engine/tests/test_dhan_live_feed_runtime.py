@@ -89,7 +89,7 @@ def test_live_feed_runner_starts_only_with_verified_instruments_and_emits_ticks(
     assert runner.start() is True
     feed = FakeFeed.instances[-1]
     assert feed.version == "v2"
-    assert feed.instruments == [(2, "12345", 17)]
+    assert feed.instruments == [(2, "12345", 21)]\n    assert tick_service.request_code == 21\n    assert runner.status()["subscription_mode"] == "FULL_DEPTH"
     assert runner.status()["status"] == "CONNECTED"
 
     feed.emit(b"valid-packet")
