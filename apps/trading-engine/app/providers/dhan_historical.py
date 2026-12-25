@@ -1,5 +1,6 @@
 """Read-only Dhan historical candle retrieval for verified index mappings."""
-from datetime import datetime, timezone
+from datetime import datetime, time, timedelta, timezone
+from zoneinfo import ZoneInfo
 from typing import Any
 
 
@@ -42,9 +43,14 @@ def aggregate_candles(candles: list[dict[str, Any]], *, interval: str) -> list[d
         return candles
     buckets: dict[int, list[dict[str, Any]]] = {}
     seconds = minutes * 60
+    market_tz = ZoneInfo("Asia/Kolkata")
     for candle in candles:
-        stamp = int(datetime.fromisoformat(candle["timestamp"]).timestamp())
-        buckets.setdefault(stamp - stamp % seconds, []).append(candle)
+        timestamp = datetime.fromisoformat(candle["timestamp"]).astimezone(market_tz)
+        session_open = datetime.combine(timestamp.date(), time(9, 15), tzinfo=market_tz)
+        elapsed = int((timestamp - session_open).total_seconds())
+        bucket_local = session_open + timedelta(seconds=(elapsed // seconds) * seconds)
+        bucket = int(bucket_local.astimezone(timezone.utc).timestamp())
+        buckets.setdefault(bucket, []).append(candle)
     result = []
     for bucket, rows in sorted(buckets.items()):
         rows.sort(key=lambda item: item["timestamp"])
