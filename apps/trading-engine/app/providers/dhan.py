@@ -22,6 +22,7 @@ class DhanSettings:
     data_api_subscribed: bool
     client_id: str | None
     access_token: str | None
+    auto_start: bool = False
 
     @classmethod
     def from_env(cls) -> "DhanSettings":
@@ -30,6 +31,7 @@ class DhanSettings:
             data_api_subscribed=os.getenv("DHAN_DATA_API_SUBSCRIBED", "false").lower() == "true",
             client_id=os.getenv("DHAN_CLIENT_ID") or None,
             access_token=os.getenv("DHAN_ACCESS_TOKEN") or None,
+            auto_start=os.getenv("DHAN_MARKET_FEED_AUTO_START", "false").lower() == "true",
         )
 
     @property
