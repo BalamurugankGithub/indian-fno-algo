@@ -275,11 +275,22 @@ def deactivate_expired_contracts(request: Request) -> dict:
         raise HTTPException(status_code=403, detail="Contract lifecycle authentication failed")
     as_of_date = datetime.now(ZoneInfo("Asia/Kolkata")).date()
     try:
+        enabled = {item.symbol for item in get_enabled_underlyings()}
         result = PostgresCandleRepository().deactivate_expired_contracts(
             as_of_date=as_of_date,
-            enabled_underlyings={item.symbol for item in get_enabled_underlyings()},
+            enabled_underlyings=enabled,
         )
-        return {"status": "COMPLETED", **result, "historical_data_retained": True}
+        reviews = PaperTradingRepository().flag_expired_open_positions(
+            as_of_date=as_of_date,
+            enabled_underlyings=enabled,
+        )
+        return {
+            "status": "COMPLETED",
+            "contracts": result,
+            "paper_position_expiry_reviews": reviews,
+            "historical_data_retained": True,
+            "positions_auto_settled": False,
+        }
     except RuntimeError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except psycopg.Error as exc:
@@ -716,6 +727,24 @@ def get_paper_orders(account_id: str) -> dict:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except psycopg.Error as exc:
         raise HTTPException(status_code=503, detail="Paper order query failed") from exc
+
+
+@app.get("/api/v1/paper/expiry-reviews")
+def list_paper_position_expiry_reviews(
+    account_id: str | None = None,
+    open_only: bool = True,
+) -> dict:
+    """List paper positions requiring operator review after contract expiry."""
+    try:
+        reviews = PaperTradingRepository().list_expiry_reviews(
+            account_id=account_id,
+            open_only=open_only,
+        )
+        return {"count": len(reviews), "reviews": reviews}
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except psycopg.Error as exc:
+        raise HTTPException(status_code=503, detail="Paper position expiry review lookup failed") from exc
 
 
 @app.get("/api/v1/paper/accounts/{account_id}/positions")

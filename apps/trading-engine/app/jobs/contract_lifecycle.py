@@ -5,6 +5,7 @@ from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from app.storage.postgres_candles import PostgresCandleRepository
+from app.storage.paper_trading import PaperTradingRepository
 from app.universe import get_enabled_underlyings
 
 LOGGER = logging.getLogger(__name__)
@@ -29,10 +30,16 @@ def next_run_at(now: datetime) -> datetime:
 def run_expiry_maintenance_once() -> dict:
     """Run the idempotent expiry operation using the current India-local date."""
     now = datetime.now(INDIA)
-    return PostgresCandleRepository().deactivate_expired_contracts(
+    enabled = {item.symbol for item in get_enabled_underlyings()}
+    contracts = PostgresCandleRepository().deactivate_expired_contracts(
         as_of_date=now.date(),
-        enabled_underlyings={item.symbol for item in get_enabled_underlyings()},
+        enabled_underlyings=enabled,
     )
+    reviews = PaperTradingRepository().flag_expired_open_positions(
+        as_of_date=now.date(),
+        enabled_underlyings=enabled,
+    )
+    return {"contracts": contracts, "paper_position_expiry_reviews": reviews}
 
 
 async def daily_contract_lifecycle_scheduler() -> None:

@@ -23,6 +23,7 @@ ACCOUNT_ID = "paper-test-account"
 def repository():
     repo = PaperTradingRepository(DATABASE_URL)
     with psycopg.connect(DATABASE_URL) as connection:
+        connection.execute("DELETE FROM paper_position_expiry_reviews WHERE account_id = %s", (ACCOUNT_ID,))
         connection.execute("DELETE FROM paper_trades WHERE account_id = %s", (ACCOUNT_ID,))
         connection.execute("DELETE FROM paper_positions WHERE account_id = %s", (ACCOUNT_ID,))
         connection.execute("DELETE FROM paper_orders WHERE account_id = %s", (ACCOUNT_ID,))
@@ -48,6 +49,7 @@ def repository():
     ))
     yield repo
     with psycopg.connect(DATABASE_URL) as connection:
+        connection.execute("DELETE FROM paper_position_expiry_reviews WHERE account_id = %s", (ACCOUNT_ID,))
         connection.execute("DELETE FROM paper_trades WHERE account_id = %s", (ACCOUNT_ID,))
         connection.execute("DELETE FROM paper_positions WHERE account_id = %s", (ACCOUNT_ID,))
         connection.execute("DELETE FROM paper_orders WHERE account_id = %s", (ACCOUNT_ID,))
@@ -539,3 +541,42 @@ def test_expired_but_not_yet_deactivated_contract_cannot_be_used_for_new_paper_e
     )
     with pytest.raises(ValueError, match="Unknown or inactive"):
         repository.submit_entry(request, enabled)
+
+
+def test_expired_open_paper_position_is_flagged_without_auto_settlement(repository):
+    enabled = get_enabled_underlyings()
+    entry = repository.submit_entry(PaperEntryOrderRequest(
+        account_id=ACCOUNT_ID,
+        client_order_id="expiry-review-entry",
+        contract_id=CONTRACT_ID,
+        lots=1,
+        stop_loss_price=Decimal("90"),
+        target_price=Decimal("120"),
+    ), enabled)
+    fill = repository.process_candle(ACCOUNT_ID, candle(0), enabled)
+    assert entry["order_id"] in fill["filled_order_ids"]
+    position = repository.list_positions(ACCOUNT_ID)[0]
+
+    with psycopg.connect(DATABASE_URL) as connection:
+        connection.execute(
+            "UPDATE instruments SET expiry_date = %s WHERE instrument_id = %s",
+            (date(2026, 1, 1), CONTRACT_ID),
+        )
+
+    first = repository.flag_expired_open_positions(
+        as_of_date=date(2026, 1, 2), enabled_underlyings={"NIFTY"}
+    )
+    assert first["flagged_count"] == 1
+    assert first["reviews"][0]["position_id"] == position["position_id"]
+
+    second = repository.flag_expired_open_positions(
+        as_of_date=date(2026, 1, 3), enabled_underlyings={"NIFTY"}
+    )
+    assert second["flagged_count"] == 0
+
+    reviews = repository.list_expiry_reviews(account_id=ACCOUNT_ID)
+    assert len(reviews) == 1
+    assert reviews[0]["status"] == "OPEN_REVIEW"
+    assert reviews[0]["position_status"] == "OPEN"
+    assert repository.list_positions(ACCOUNT_ID)[0]["status"] == "OPEN"
+    assert repository.account_summary(ACCOUNT_ID)["open_positions"] == 1
