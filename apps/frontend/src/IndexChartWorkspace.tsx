@@ -89,6 +89,10 @@ export default function IndexChartWorkspace() {
   const previousBar = activeBar ? candles.find(c => new Date(c.timestamp).getTime() < new Date(activeBar.timestamp).getTime()) : null;
   const barChange = activeBar && previousBar ? Number(activeBar.close) - Number(previousBar.close) : null;
   const barChangePct = barChange !== null && previousBar && Number(previousBar.close) !== 0 ? barChange / Number(previousBar.close) * 100 : null;
+  const liveChange = selectedQuote?.close && Number(selectedQuote.close) > 0 ? Number(selectedQuote.last_price) - Number(selectedQuote.close) : null;
+  const headlinePrice = hovered ? hovered.close : selectedQuote?.last_price ?? latest?.close;
+  const headlineChange = hovered ? barChange : liveChange ?? barChange;
+  const headlineChangePct = hovered ? barChangePct : liveChange !== null && selectedQuote?.close ? liveChange / Number(selectedQuote.close) * 100 : barChangePct;
 
   const refreshQuotes = useCallback(async () => {
     try { setQuotes(await getJson<QuoteResponse>("/api/v1/market-data/quotes")); setQuoteError(""); }
@@ -325,8 +329,8 @@ export default function IndexChartWorkspace() {
     <div className="terminal-panel index-chart-panel">
       <div className="index-chart-heading">
         <div><span className="eyebrow">PRICE CHART · {selected?.exchange ?? "NSE"}</span><h2>{selected?.display_name ?? "NIFTY 50"} <span className="chart-instrument">{instrumentId}</span></h2>
-          <div className="index-chart-price-row"><strong>{activeBar ? `₹${fmt(activeBar.close)}` : selectedQuote ? `₹${fmt(selectedQuote.last_price)}` : "—"}</strong>
-            <span className={barChange !== null && barChange >= 0 ? "up" : "down"}>{barChange === null ? "Candle change unavailable" : `${barChange >= 0 ? "+" : ""}${fmt(barChange)} (${barChangePct! >= 0 ? "+" : ""}${fmt(barChangePct!)}%)`}</span></div>
+          <div className="index-chart-price-row"><strong>{headlinePrice !== null && headlinePrice !== undefined ? `₹${fmt(headlinePrice)}` : "—"}</strong>
+            <span className={headlineChange !== null && headlineChange >= 0 ? "up" : "down"}>{headlineChange === null ? "Change unavailable" : `${headlineChange >= 0 ? "+" : ""}${fmt(headlineChange)} (${headlineChangePct! >= 0 ? "+" : ""}${fmt(headlineChangePct!)}%)`}</span></div>
         </div><span className={live ? "quote-state live" : "quote-state"}><i />{live ? "LIVE QUOTE" : selectedQuote ? "LAST TICK · STALE" : "WAITING FOR TICK"}</span>
       </div>
       <div className="index-chart-toolbar">
