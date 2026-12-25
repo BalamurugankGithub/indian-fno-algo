@@ -612,6 +612,7 @@ def test_quote_entry_requires_account_opt_in_and_fills_at_ask(repository):
     ), enabled)
     received_at = datetime(2027, 1, 4, 3, 45, tzinfo=timezone.utc)
     assert repository.account_summary(ACCOUNT_ID)["live_quote_enabled"] is False
+    assert repository.list_quote_enabled_account_ids() == []
 
     with pytest.raises(ValueError, match="not explicitly enabled"):
         repository.process_quote(
@@ -621,6 +622,7 @@ def test_quote_entry_requires_account_opt_in_and_fills_at_ask(repository):
     setting = repository.set_quote_execution_enabled(ACCOUNT_ID, True)
     assert setting["live_quote_enabled"] is True
     assert repository.account_summary(ACCOUNT_ID)["live_quote_enabled"] is True
+    assert repository.list_quote_enabled_account_ids() == [ACCOUNT_ID]
     result = repository.process_quote(
         ACCOUNT_ID, quote_tick(received_at), enabled, observed_at=received_at
     )
