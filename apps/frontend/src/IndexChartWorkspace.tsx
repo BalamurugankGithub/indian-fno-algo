@@ -7,7 +7,7 @@ type Quote = { timestamp: string; received_at?: string | null; last_price: strin
 type IndexQuote = { instrument_id: string; symbol: string; display_name: string; exchange: string; quote: Quote | null };
 type QuoteResponse = { provider_id: string; feed_status: string; accepted_ticks: number; connection_count: number; last_message_at?: string | null; quotes: IndexQuote[] };
 type Candle = { instrument_id: string; interval: string; timestamp: string; open: string; high: string; low: string; close: string; volume: number; source: string };
-type CandleResponse = { instrument_id: string; interval: string; count: number; candles: Candle[]; source_interval?: string; request_batches?: number; available_history_start?: string; available_history_end?: string; timezone?: string };
+type CandleResponse = { instrument_id: string; interval: string; count: number; candles: Candle[]; source_interval?: string; request_batches?: number; available_history_start?: string; available_history_end?: string; documented_retention_start?: string; timezone?: string };
 type ChartMode = "candles" | "line" | "bars";
 type RangeKey = "1D" | "1W" | "1M" | "3M" | "6M" | "1Y" | "3Y" | "5Y" | "ALL" | "CUSTOM";
 const intervals = ["1m", "3m", "5m", "15m", "30m", "1h", "1d", "1w", "1M"] as const;
@@ -56,6 +56,7 @@ export default function IndexChartWorkspace() {
   const [chartError, setChartError] = useState("");
   const [chartLoading, setChartLoading] = useState(false);
   const [chartUpdated, setChartUpdated] = useState<Date | null>(null);
+  const [coverage, setCoverage] = useState("");
   const [refreshing, setRefreshing] = useState(false);
   const [theme, setTheme] = useState<"dark" | "light">("dark");
   const chartHost = useRef<HTMLDivElement | null>(null);
@@ -102,10 +103,13 @@ export default function IndexChartWorkspace() {
         next = next.filter(c => istDate(new Date(c.timestamp)) === lastDate);
       }
       setCandles(next);
+      const coverageStart = result.available_history_start ? new Date(result.available_history_start).toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata" }) : "";
+      const coverageEnd = result.available_history_end ? new Date(result.available_history_end).toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata" }) : "";
+      setCoverage(coverageStart && coverageEnd ? coverageStart + " – " + coverageEnd + " · " + result.request_batches + " batches" : "");
       setChartUpdated(new Date());
       if (!next.length) setChartError("Dhan returned no historical candles for this selection. The API may not retain this interval/date range for your account. No substitute timeframe or sample prices are displayed.");
     } catch (e) {
-      setCandles([]);
+      setCandles([]); setCoverage("");
       setChartError(e instanceof Error ? e.message : "Unable to load Dhan historical candles");
     } finally { setChartLoading(false); }
   }, [instrumentId, interval, range, customStart, customEnd]);
@@ -242,7 +246,7 @@ export default function IndexChartWorkspace() {
         <div className="chart-control-group"><span>DATE RANGE</span>{ranges.map(value => <button key={value} className={range === value ? "chart-chip active" : "chart-chip"} onClick={() => setRange(value)}>{value}</button>)}</div>
         {range === "CUSTOM" && <div className="chart-control-group custom-date-controls"><label>From <input type="date" value={customStart} max={customEnd} onChange={e => setCustomStart(e.target.value)} /></label><label>To <input type="date" value={customEnd} min={customStart} max={istDate(new Date())} onChange={e => setCustomEnd(e.target.value)} /></label><button className="chart-chip active" onClick={() => void loadCandles()}>Apply</button></div>}
       </div>
-      <div className="chart-navigation-footer"><div className="chart-control-group"><label>Go to date <input type="date" value={goToDate} onChange={e => setGoToDate(e.target.value)} /></label><button className="chart-chip" onClick={goToSelectedDate}>Go</button></div><span>{candles.length.toLocaleString("en-IN")} bars · {interval} · Dhan historical API · IST</span><span>{chartUpdated ? `Updated ${chartUpdated.toLocaleTimeString("en-IN")}` : "Not loaded"}</span></div>
+      <div className="chart-navigation-footer"><div className="chart-control-group"><label>Go to date <input type="date" value={goToDate} onChange={e => setGoToDate(e.target.value)} /></label><button className="chart-chip" onClick={goToSelectedDate}>Go</button></div><span>{candles.length.toLocaleString("en-IN")} bars · {interval.toUpperCase()} · Dhan historical API · IST</span><span>{coverage ? "Coverage: " + coverage : ""}</span><span>{chartUpdated ? `Updated ${chartUpdated.toLocaleTimeString("en-IN")}` : "Not loaded"}</span></div>
     </div>
     <div className="terminal-panel index-candle-table"><div className="panel-heading"><div><span className="eyebrow">RECENT BAR DATA</span><h3>Latest candles</h3></div><span className="muted tiny">Latest 12 returned candles</span></div><div className="table-scroll"><table className="data-table"><thead><tr><th>Time (IST)</th><th>Open</th><th>High</th><th>Low</th><th>Close</th><th>Volume</th></tr></thead><tbody>{candles.slice(-12).reverse().map(c => <tr key={c.timestamp}><td>{new Date(c.timestamp).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })}</td><td>{fmt(c.open)}</td><td>{fmt(c.high)}</td><td>{fmt(c.low)}</td><td className={Number(c.close) >= Number(c.open) ? "up" : "down"}>{fmt(c.close)}</td><td>{fmt(c.volume, 0)}</td></tr>)}{!candles.length && <tr><td colSpan={6} className="empty-cell">No candles returned for this selection.</td></tr>}</tbody></table></div></div>
     <p className="footnote">Historical candles are fetched from DhanHQ using the operator-verified index mapping. The chart never generates placeholder prices. Intraday retention is subject to Dhan's current API availability and account permissions. Live order execution is not part of this screen.</p>
