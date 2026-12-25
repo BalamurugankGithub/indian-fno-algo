@@ -276,4 +276,19 @@ class MarketDataControllerTest {
                 .andExpect(content().json("{\"selection_method\":\"NEAREST_EXPIRY_ATM\",\"selected_contract\":{\"lot_size\":65}}"));
     }
 
+
+    @Test
+    void confluenceWalkForwardEndpointForwardsJsonRequest() throws Exception {
+        when(tradingEngine.runConfluenceWalkForwardBacktest(anyString()))
+                .thenReturn(ResponseEntity.ok()
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .body("{\\"fold_count\\":2,\\"out_of_sample_summary\\":{\\"trade_count\\":4}}"));
+
+        mvc.perform(post("/api/v1/backtests/confluence/walk-forward")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\\"training_bars\\":50,\\"testing_bars\\":20}"))
+                .andExpect(status().isOk())
+                .andExpect(content().json("{\\"fold_count\\":2,\\"out_of_sample_summary\\":{\\"trade_count\\":4}}"));
+    }
+
 }
