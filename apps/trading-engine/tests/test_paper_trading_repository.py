@@ -519,3 +519,23 @@ def test_inactive_contract_cannot_process_paper_candles(repository):
 
     with pytest.raises(ValueError, match="active registered contract"):
         repository.process_candle(ACCOUNT_ID, candle(0), enabled)
+
+
+def test_expired_but_not_yet_deactivated_contract_cannot_be_used_for_new_paper_entry(repository):
+    enabled = get_enabled_underlyings()
+    with psycopg.connect(DATABASE_URL) as connection:
+        connection.execute(
+            "UPDATE instruments SET expiry_date = %s WHERE instrument_id = %s",
+            (date(2026, 1, 1), CONTRACT_ID),
+        )
+
+    request = PaperEntryOrderRequest(
+        account_id=ACCOUNT_ID,
+        client_order_id="expired-contract-entry",
+        contract_id=CONTRACT_ID,
+        lots=1,
+        stop_loss_price=Decimal("90"),
+        target_price=Decimal("120"),
+    )
+    with pytest.raises(ValueError, match="Unknown or inactive"):
+        repository.submit_entry(request, enabled)

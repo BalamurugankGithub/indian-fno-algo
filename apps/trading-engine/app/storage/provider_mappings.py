@@ -7,6 +7,7 @@ ineligible for feed-event resolution.
 """
 import os
 from datetime import datetime
+from zoneinfo import ZoneInfo
 from typing import Any
 
 import psycopg
@@ -82,15 +83,19 @@ class ProviderInstrumentMappingRepository:
         with psycopg.connect(self.database_url) as connection:
             row = connection.execute(
                 """
-                SELECT instrument_id
-                FROM provider_instrument_mappings
-                WHERE provider_id = %s
-                  AND exchange_segment = %s
-                  AND provider_security_id = %s
-                  AND is_active = TRUE
-                  AND verified_at IS NOT NULL
+                SELECT mapping.instrument_id
+                FROM provider_instrument_mappings AS mapping
+                JOIN instruments AS canonical
+                  ON canonical.instrument_id = mapping.instrument_id
+                 AND canonical.is_active = TRUE
+                 AND (canonical.expiry_date IS NULL OR canonical.expiry_date >= %s)
+                WHERE mapping.provider_id = %s
+                  AND mapping.exchange_segment = %s
+                  AND mapping.provider_security_id = %s
+                  AND mapping.is_active = TRUE
+                  AND mapping.verified_at IS NOT NULL
                 """,
-                (provider, segment, token),
+                (datetime.now(ZoneInfo('Asia/Kolkata')).date(), provider, segment, token),
             ).fetchone()
         return row[0] if row else None
 
@@ -124,13 +129,18 @@ class ProviderInstrumentMappingRepository:
         with psycopg.connect(self.database_url) as connection:
             rows = connection.execute(
                 """
-                SELECT exchange_segment, provider_security_id, instrument_id
-                FROM provider_instrument_mappings
-                WHERE provider_id = %s AND is_active = TRUE
-                  AND verified_at IS NOT NULL
-                ORDER BY exchange_segment, provider_security_id
+                SELECT mapping.exchange_segment, mapping.provider_security_id,
+                       mapping.instrument_id
+                FROM provider_instrument_mappings AS mapping
+                JOIN instruments AS canonical
+                  ON canonical.instrument_id = mapping.instrument_id
+                 AND canonical.is_active = TRUE
+                 AND (canonical.expiry_date IS NULL OR canonical.expiry_date >= %s)
+                WHERE mapping.provider_id = %s AND mapping.is_active = TRUE
+                  AND mapping.verified_at IS NOT NULL
+                ORDER BY mapping.exchange_segment, mapping.provider_security_id
                 """,
-                (provider,),
+                (datetime.now(ZoneInfo('Asia/Kolkata')).date(), provider),
             ).fetchall()
         mappings: dict[tuple[int, int], str] = {}
         for segment, security_id, instrument_id in rows:

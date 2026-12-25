@@ -1,5 +1,7 @@
+import json
 import os
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
+from zoneinfo import ZoneInfo
 from decimal import Decimal
 from typing import Iterable
 
@@ -22,9 +24,13 @@ class PostgresCandleRepository:
         """Atomically upsert validated derivative contract metadata."""
         if not contracts:
             return 0
+        india_today = datetime.now(ZoneInfo("Asia/Kolkata")).date()
         with psycopg.connect(self.database_url) as connection:
             with connection.cursor() as cursor:
                 for item in contracts:
+                    effective_active = item.is_active and (
+                        item.expiry_date is None or item.expiry_date >= india_today
+                    )
                     cursor.execute(
                         """
                         INSERT INTO instruments (
@@ -51,10 +57,77 @@ class PostgresCandleRepository:
                             item.instrument_type.value, item.trading_symbol,
                             item.underlying_symbol, item.expiry_date, item.strike_price,
                             item.option_type.value if item.option_type else None,
-                            item.lot_size, item.tick_size, item.is_active,
+                            item.lot_size, item.tick_size, effective_active,
                         ),
                     )
         return len(contracts)
+
+    def deactivate_expired_contracts(
+        self, *, as_of_date: date, enabled_underlyings: Iterable[str],
+    ) -> dict[str, object]:
+        """Deactivate derivative contracts only after their expiry date.
+
+        Canonical rows and candle history are retained. Every state transition
+        is captured in the lifecycle audit table in the same transaction.
+        """
+        symbols = sorted({symbol.strip().upper() for symbol in enabled_underlyings if symbol.strip()})
+        if not symbols:
+            return {"as_of_date": as_of_date.isoformat(), "deactivated_count": 0, "instrument_ids": []}
+        with psycopg.connect(self.database_url, row_factory=dict_row) as connection:
+            with connection.transaction():
+                connection.execute(
+                    "SELECT pg_advisory_xact_lock(hashtext('contract-expiry-maintenance'))"
+                )
+                expired = connection.execute(
+                    """
+                    SELECT instrument_id, exchange, segment, instrument_type,
+                           trading_symbol, underlying_symbol, expiry_date,
+                           strike_price, option_type, lot_size, tick_size, is_active
+                    FROM instruments
+                    WHERE is_active = TRUE
+                      AND segment = 'DERIVATIVES'
+                      AND instrument_type IN ('FUTURE', 'OPTION')
+                      AND expiry_date < %s
+                      AND underlying_symbol = ANY(%s)
+                    ORDER BY expiry_date, instrument_id
+                    FOR UPDATE
+                    """,
+                    (as_of_date, symbols),
+                ).fetchall()
+                deactivated = []
+                for row in expired:
+                    before = dict(row)
+                    updated = connection.execute(
+                        """
+                        UPDATE instruments
+                        SET is_active = FALSE, updated_at = NOW()
+                        WHERE instrument_id = %s AND is_active = TRUE
+                        RETURNING instrument_id, is_active, updated_at
+                        """,
+                        (row["instrument_id"],),
+                    ).fetchone()
+                    if not updated:
+                        continue
+                    connection.execute(
+                        """
+                        INSERT INTO instrument_lifecycle_audit (
+                            instrument_id, action, reason, as_of_date,
+                            performed_by, previous_state, new_state
+                        ) VALUES (%s, 'DEACTIVATED', 'CONTRACT_EXPIRED', %s,
+                                  'SYSTEM_EXPIRY_MAINTENANCE', %s::jsonb, %s::jsonb)
+                        """,
+                        (
+                            row["instrument_id"], as_of_date,
+                            json.dumps(before, default=str, sort_keys=True),
+                            json.dumps({**before, "is_active": False, "updated_at": updated["updated_at"]}, default=str, sort_keys=True),
+                        ),
+                    )
+                    deactivated.append(row["instrument_id"])
+        return {
+            "as_of_date": as_of_date.isoformat(),
+            "deactivated_count": len(deactivated),
+            "instrument_ids": deactivated,
+        }
 
     def get_registered_instrument_ids(self, enabled_underlyings: Iterable[UnderlyingConfig]) -> set[str]:
         """Return canonical IDs for enabled underlyings, including inactive historical contracts."""
@@ -78,9 +151,10 @@ class PostgresCandleRepository:
                 """
                 SELECT instrument_id FROM instruments
                 WHERE is_active = TRUE AND segment = 'DERIVATIVES'
+                  AND expiry_date >= %s
                   AND underlying_symbol = ANY(%s)
                 """,
-                (list(symbols),),
+                (datetime.now(ZoneInfo("Asia/Kolkata")).date(), list(symbols)),
             ).fetchall()
         return index_ids | {row[0] for row in rows}
 
@@ -107,8 +181,8 @@ class PostgresCandleRepository:
         option_type: str | None = None,
         strike_price: Decimal | None = None,
     ) -> list[dict]:
-        clauses = ["is_active = TRUE", "segment = 'DERIVATIVES'"]
-        params: list = []
+        clauses = ["is_active = TRUE", "segment = 'DERIVATIVES'", "expiry_date >= %s"]
+        params: list = [datetime.now(ZoneInfo("Asia/Kolkata")).date()]
         if underlying:
             clauses.append("underlying_symbol = %s")
             params.append(underlying)
@@ -150,9 +224,11 @@ class PostgresCandleRepository:
                     """
                     SELECT instrument_id FROM instruments
                     WHERE is_active = TRUE AND segment = 'DERIVATIVES'
+                      AND expiry_date >= %s
                       AND underlying_symbol = ANY(%s)
                     """,
-                    ([item.symbol for item in underlyings],),
+                    (datetime.now(ZoneInfo("Asia/Kolkata")).date(),
+                     [item.symbol for item in underlyings]),
                 ).fetchall()
                 allowed_ids = set(index_map) | {row[0] for row in derivative_rows}
                 unknown = sorted({c.instrument_id for c in candles} - allowed_ids)
