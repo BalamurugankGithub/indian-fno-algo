@@ -57,7 +57,7 @@ them through the existing pure parser, verified-mapping resolver and tick
 quality gate. It subscribes to Full packets for active canonical NIFTY and BANKNIFTY
 instruments only. It exposes two independent bounded queues: one for canonical
 ticks used by candle aggregation, and one for two-sided top-of-book quotes
-with positive bid/ask quantities for future paper-execution consumers. Queue
+with positive bid/ask quantities for the opt-in paper quote worker. Queue
 overflow is counted rather than blocking the feed. Provider `timestamp` is the
 last-trade time (LTT); local `received_at` is tracked separately so an old LTT
 does not make a newly received order-book snapshot appear stale. The candle
