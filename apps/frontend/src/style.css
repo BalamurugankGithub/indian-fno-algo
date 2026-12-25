@@ -222,3 +222,11 @@ footer strong{color:#e7edf7}
 .walk-forward-results{border-top:1px solid #263a55;padding-top:18px}
 @media(max-width:560px){.walk-forward-controls{grid-template-columns:1fr 1fr}.walk-forward-controls button{grid-column:1/-1}}
 @media(max-width:400px){.walk-forward-controls{grid-template-columns:1fr}}
+
+
+/* Paper account realized-performance dashboard */
+.paper-performance-grids{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px;margin:18px 0}
+.paper-performance-grids>div{min-width:0}
+.paper-performance h4{font-size:.9rem;margin:16px 0 10px;color:#dce6f4}
+.paper-performance .paper-stats{margin:14px 0}
+@media(max-width:700px){.paper-performance-grids{grid-template-columns:1fr}}

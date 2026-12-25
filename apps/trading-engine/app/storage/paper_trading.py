@@ -24,6 +24,56 @@ ZERO = Decimal("0")
 IST = ZoneInfo("Asia/Kolkata")
 
 
+def _calculate_realized_performance(starting_capital: Decimal, trades: list[dict]) -> dict:
+    """Calculate account performance from completed (SELL) ledger rows only."""
+    ordered = sorted(trades, key=lambda row: (row["traded_at"], str(row["trade_id"])))
+    pnl_values = [Decimal(row["realized_pnl"]) for row in ordered]
+    wins = [value for value in pnl_values if value > ZERO]
+    losses = [value for value in pnl_values if value < ZERO]
+    total = sum(pnl_values, ZERO)
+    gross_profit = sum(wins, ZERO)
+    gross_loss = -sum(losses, ZERO)
+    equity = starting_capital
+    peak = starting_capital
+    max_drawdown = ZERO
+    max_drawdown_percent = ZERO
+    daily: dict[str, Decimal] = {}
+    weekly: dict[str, Decimal] = {}
+    for row, pnl in zip(ordered, pnl_values):
+        timestamp = row["traded_at"]
+        local = timestamp.astimezone(IST) if timestamp.tzinfo else timestamp.replace(tzinfo=timezone.utc).astimezone(IST)
+        day = local.date().isoformat()
+        iso = local.isocalendar()
+        week = f"{iso.year}-W{iso.week:02d}"
+        daily[day] = daily.get(day, ZERO) + pnl
+        weekly[week] = weekly.get(week, ZERO) + pnl
+        equity += pnl
+        peak = max(peak, equity)
+        drawdown = peak - equity
+        max_drawdown = max(max_drawdown, drawdown)
+        if peak > ZERO:
+            max_drawdown_percent = max(max_drawdown_percent, drawdown / peak * Decimal("100"))
+    count = len(pnl_values)
+    return {
+        "closed_trades": count,
+        "winning_trades": len(wins),
+        "losing_trades": len(losses),
+        "breakeven_trades": count - len(wins) - len(losses),
+        "win_rate_percent": str((Decimal(len(wins)) / count * Decimal("100")) if count else ZERO),
+        "total_realized_pnl": str(total),
+        "gross_profit": str(gross_profit),
+        "gross_loss": str(gross_loss),
+        "profit_factor": str(gross_profit / gross_loss) if gross_loss else (None if not gross_profit else "INF"),
+        "average_win": str(gross_profit / len(wins)) if wins else None,
+        "average_loss": str(sum(losses, ZERO) / len(losses)) if losses else None,
+        "max_drawdown": str(max_drawdown),
+        "max_drawdown_percent": str(max_drawdown_percent),
+        "ending_realized_equity": str(starting_capital + total),
+        "daily_pnl": [{"date": key, "realized_pnl": str(value)} for key, value in sorted(daily.items())[-30:]],
+        "weekly_pnl": [{"week": key, "realized_pnl": str(value)} for key, value in sorted(weekly.items())[-12:]],
+    }
+
+
 class PaperTradingRepository:
     """Transactional paper-only order, position and trade ledger."""
 
@@ -1061,6 +1111,40 @@ class PaperTradingRepository:
         with psycopg.connect(self.database_url, row_factory=dict_row) as connection:
             rows = connection.execute(query, (account_id,)).fetchall()
         return [dict(row) for row in rows]
+
+    def performance_summary(self, account_id: str) -> dict:
+        """Summarize completed paper trades; entry rows are excluded from realized metrics."""
+        with psycopg.connect(self.database_url, row_factory=dict_row) as connection:
+            account = connection.execute(
+                "SELECT starting_capital FROM paper_accounts WHERE account_id = %s",
+                (account_id,),
+            ).fetchone()
+            if not account:
+                raise ValueError("Unknown paper account")
+            trades = connection.execute(
+                """
+                SELECT trade_id, order_id, position_id, contract_id, side, lots,
+                       quantity, fill_price, costs, realized_pnl, traded_at
+                FROM paper_trades
+                WHERE account_id = %s
+                ORDER BY traded_at DESC, trade_id DESC
+                """,
+                (account_id,),
+            ).fetchall()
+            realized = [row for row in trades if row["realized_pnl"] is not None]
+        metrics = _calculate_realized_performance(
+            Decimal(account["starting_capital"]), realized
+        )
+        return {
+            "account_id": account_id,
+            "starting_capital": str(account["starting_capital"]),
+            "metrics": metrics,
+            "trade_count": len(trades),
+            "trades": [
+                {key: (str(value) if isinstance(value, Decimal) else value) for key, value in row.items()}
+                for row in trades
+            ],
+        }
 
     def account_summary(self, account_id: str) -> dict:
         with psycopg.connect(self.database_url, row_factory=dict_row) as connection:

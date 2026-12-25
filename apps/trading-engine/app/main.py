@@ -875,6 +875,18 @@ def get_paper_account(account_id: str) -> dict:
         raise HTTPException(status_code=503, detail="Paper account query failed") from exc
 
 
+@app.get("/api/v1/paper/accounts/{account_id}/performance")
+def get_paper_performance(account_id: str) -> dict:
+    try:
+        return PaperTradingRepository().performance_summary(account_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except psycopg.Error as exc:
+        raise HTTPException(status_code=503, detail="Paper performance query failed") from exc
+
+
 @app.get("/api/v1/paper/accounts/{account_id}/orders")
 def get_paper_orders(account_id: str) -> dict:
     try:
