@@ -7,7 +7,7 @@ from zoneinfo import ZoneInfo
 import psycopg
 from psycopg.rows import dict_row
 
-from app.contracts.market_data import Candle, CandleInterval, Instrument, InstrumentType
+from app.contracts.market_data import Candle, Instrument, InstrumentType
 from app.contracts.market_tick import MarketTick
 from app.paper_quote_execution import evaluate_quote_fill
 from app.contracts.paper_trading import (
@@ -18,26 +18,11 @@ from app.contracts.paper_trading import (
 from app.contracts.risk import PositionSizingRequest, TradeDirection
 from app.backtesting.engine import _fill_price, _order_costs
 from app.risk.position_sizing import calculate_position_size
+from app.market_session import validate_derivative_candle_session
 from app.universe import UnderlyingConfig
 
 ZERO = Decimal("0")
 IST = ZoneInfo("Asia/Kolkata")
-
-
-def _validate_paper_candle_session(candle: Candle) -> None:
-    """Reject intraday paper candles outside the regular India trading session.
-
-    Daily candles are exempt because providers commonly timestamp them at the
-    start of the exchange date rather than at the market close. Exchange
-    holidays and special sessions are not inferred by this clock-only guard.
-    """
-    local_timestamp = candle.timestamp.astimezone(IST)
-    if local_timestamp.weekday() >= 5:
-        raise ValueError("Paper candle is outside the regular trading session: weekends are not trading days")
-    if candle.interval == CandleInterval.ONE_DAY:
-        return
-    if not time(9, 15) <= local_timestamp.time().replace(tzinfo=None) < time(15, 30):
-        raise ValueError("Paper candle is outside the regular trading session (09:15–15:30 Asia/Kolkata)")
 
 
 def _calculate_realized_performance(starting_capital: Decimal, trades: list[dict]) -> dict:
@@ -482,7 +467,7 @@ class PaperTradingRepository:
                 raise ValueError("Candle must belong to an active registered contract with an enabled underlying")
             if contract.instrument_type != InstrumentType.OPTION:
                 raise ValueError("Paper trading currently supports long option contracts only")
-            _validate_paper_candle_session(candle)
+            validate_derivative_candle_session([candle], candle.interval, paper=True)
 
             connection.execute(
                 """
