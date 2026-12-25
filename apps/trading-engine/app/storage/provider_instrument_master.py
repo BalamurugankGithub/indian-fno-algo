@@ -39,6 +39,9 @@ class ProviderInstrumentMasterRepository:
                     provider_id, source_label, source_uri, source_sha256,
                     imported_by, status, total_rows, accepted_rows, rejected_rows
                 ) VALUES (%s, %s, %s, %s, %s, 'PENDING_REVIEW', %s, %s, %s)
+                ON CONFLICT (provider_id, source_sha256)
+                    WHERE provider_id = 'DHAN'
+                DO NOTHING
                 RETURNING import_id, provider_id, source_label, source_uri,
                           source_sha256, imported_at, imported_by, status,
                           total_rows, accepted_rows, rejected_rows
@@ -49,26 +52,45 @@ class ProviderInstrumentMasterRepository:
                     report.rejected_rows,
                 ),
             ).fetchone()
-            for row_number, record in enumerate(report.records, start=2):
-                connection.execute(
+            duplicate_source = imported is None
+            if duplicate_source:
+                imported = connection.execute(
                     """
-                    INSERT INTO provider_instrument_master_rows (
-                        import_id, row_number, exchange_segment,
-                        provider_security_id, trading_symbol, underlying_symbol,
-                        expiry_date, strike_price, option_type, lot_size, tick_size,
-                        raw_record
-                    ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s::jsonb)
+                    SELECT import_id, provider_id, source_label, source_uri,
+                           source_sha256, imported_at, imported_by, status,
+                           total_rows, accepted_rows, rejected_rows
+                    FROM provider_instrument_master_imports
+                    WHERE provider_id = 'DHAN' AND source_sha256 = %s
+                    ORDER BY imported_at DESC
+                    LIMIT 1
                     """,
-                    (
-                        imported["import_id"], row_number, record.exchange_segment,
-                        record.provider_security_id, record.trading_symbol,
-                        record.underlying_symbol, record.expiry_date,
-                        record.strike_price, record.option_type, record.lot_size,
-                        record.tick_size,
-                        json.dumps(record.raw_record, sort_keys=True),
-                    ),
-                )
-        return dict(imported)
+                    (report.source_sha256,),
+                ).fetchone()
+                if imported is None:
+                    raise RuntimeError("Dhan master import conflict could not be resolved")
+            else:
+                for row_number, record in enumerate(report.records, start=2):
+                    connection.execute(
+                        """
+                        INSERT INTO provider_instrument_master_rows (
+                            import_id, row_number, exchange_segment,
+                            provider_security_id, trading_symbol, underlying_symbol,
+                            expiry_date, strike_price, option_type, lot_size, tick_size,
+                            raw_record
+                        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s::jsonb)
+                        """,
+                        (
+                            imported["import_id"], row_number, record.exchange_segment,
+                            record.provider_security_id, record.trading_symbol,
+                            record.underlying_symbol, record.expiry_date,
+                            record.strike_price, record.option_type, record.lot_size,
+                            record.tick_size,
+                            json.dumps(record.raw_record, sort_keys=True),
+                        ),
+                    )
+        result = dict(imported)
+        result["duplicate_source"] = duplicate_source
+        return result
 
     def get_import(self, import_id: UUID) -> dict[str, Any] | None:
         with psycopg.connect(self.database_url, row_factory=dict_row) as connection:
