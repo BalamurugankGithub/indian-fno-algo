@@ -89,6 +89,11 @@ public class MarketDataController {
         return forward(tradingEngine.runBacktest(requestJson));
     }
 
+    @PostMapping(value = "/backtests/derivatives/confluence/run", consumes = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<String> runConfluenceDerivativeBacktest(@RequestBody String requestJson) {
+        return forward(tradingEngine.runConfluenceDerivativeBacktest(requestJson));
+    }
+
     @PostMapping(value = "/backtests/confluence/run", consumes = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<String> runConfluenceBacktest(@RequestBody String requestJson) {
         return forward(tradingEngine.runConfluenceBacktest(requestJson));

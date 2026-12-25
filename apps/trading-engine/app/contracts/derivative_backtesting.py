@@ -5,6 +5,7 @@ from pydantic import BaseModel, Field, model_validator
 
 from app.contracts.backtesting import CostModel
 from app.contracts.market_data import CandleInterval
+from app.contracts.strategy_signals import ConfluenceStrategyRequest
 
 
 class DerivativeBacktestRequest(BaseModel):
@@ -31,4 +32,18 @@ class DerivativeBacktestRequest(BaseModel):
                 raise ValueError(f"{field} must include a timezone offset")
         if self.start >= self.end:
             raise ValueError("start must be earlier than end")
+        return self
+
+
+class ConfluenceDerivativeBacktestRequest(BaseModel):
+    contract_id: str = Field(min_length=1, max_length=100)
+    strategy: ConfluenceStrategyRequest
+    starting_capital: Decimal = Field(gt=0)
+    lots: int = Field(default=1, ge=1, le=1000)
+    costs: CostModel = Field(default_factory=CostModel)
+
+    @model_validator(mode="after")
+    def validate_contract_series(self):
+        if self.strategy.instrument_id != self.contract_id:
+            raise ValueError("strategy instrument_id must match contract_id")
         return self
