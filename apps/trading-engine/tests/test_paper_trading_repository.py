@@ -879,3 +879,11 @@ def test_paper_candle_processing_rejects_bars_that_finish_after_market_close(rep
     })
     with pytest.raises(ValueError, match="outside the regular trading session"):
         repository.process_candle(ACCOUNT_ID, invalid, get_enabled_underlyings())
+
+
+def test_paper_candle_processing_rejects_official_nse_fo_holidays(repository):
+    holiday_candle = candle(0).model_copy(update={
+        "timestamp": datetime(2027, 1, 26, 3, 45, tzinfo=timezone.utc),
+    })
+    with pytest.raises(ValueError, match="NSE F&O market is closed"):
+        repository.process_candle(ACCOUNT_ID, holiday_candle, get_enabled_underlyings())

@@ -31,7 +31,7 @@ def run_long_option_backtest(
             raise ValueError("candles must be strictly ordered oldest first")
         previous = candle.timestamp
 
-    validate_derivative_candle_session(candles, request.interval)
+    validate_derivative_candle_session(candles, request.interval, exchange=contract.exchange)
     closes = [c.close for c in candles]
     from app.indicators.technical import exponential_moving_average
     fast = exponential_moving_average(closes, request.fast_period)

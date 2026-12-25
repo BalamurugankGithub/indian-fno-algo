@@ -220,17 +220,19 @@ surfaces open expired-position review items; it does not settle them.
 
 `POST /api/v1/backtests/confluence/walk-forward` accepts a historical candle
 series, non-overlapping training/validation window sizes, and a bounded grid of
-confluence parameter sets. Each fold selects parameters using training net P&L
-(with drawdown as a tie-breaker), freezes those parameters, and evaluates them
-on the following validation window. Validation windows do not overlap, and
+confluence parameter sets. Each fold scores candidates using training-only
+drawdown-adjusted P&L: training net P&L minus starting capital multiplied by
+fractional maximum drawdown. Ties are resolved by higher training net P&L,
+lower drawdown, then more trades. The selected parameters are frozen before
+the following validation window is evaluated. Validation windows do not overlap, and
 each fold is independently capitalized; the report keeps training metrics
 separate from out-of-sample metrics. This is a rolling research evaluation,
 not an optimizer guarantee or a live trading mode.
 
 
 The dashboard confluence workbench also exposes walk-forward validation:
-choose training and validation bar counts, then run a two-set EMA parameter
-comparison. It displays per-fold selected parameters and out-of-sample results;
+choose training and validation bar counts, then compare up to five bounded
+EMA/RSI/ATR parameter candidates. It displays per-fold selected parameters and out-of-sample results;
 capital resets independently for each validation fold.
 
 
@@ -238,4 +240,4 @@ capital resets independently for each validation fold.
 
 The confluence walk-forward endpoint evaluates bounded parameter sets on rolling training windows and reports separate out-of-sample validation folds. Each fold starts with independent capital; validation windows do not overlap. This is a research diagnostic, not a guarantee of future performance. Configure brokerage, statutory charges and slippage using the applicable broker/exchange schedule; the cost model does not assume a universal fee schedule.
 
-Intraday derivative candle validation enforces weekday and full-bar 09:15–15:30 Asia/Kolkata boundaries; daily bars are exempt from clock checks. Exchange holidays, special sessions, liquidity, bid/ask spreads, market impact and expiry settlement are not inferred or simulated. All current strategy and backtesting endpoints remain research-only; paper/live broker order execution is not enabled by these changes.
+Intraday derivative candle validation enforces weekday and full-bar 09:15–15:30 Asia/Kolkata boundaries; daily bars are exempt from clock checks. The NSE F&O 2026–2027 weekday holiday calendar is applied to paper candles and derivative backtests; BSE and other years are not covered, and special-session timings, liquidity, bid/ask spreads, market impact and expiry settlement are not inferred or simulated. All current strategy and backtesting endpoints remain research-only; paper/live broker order execution is not enabled by these changes.
