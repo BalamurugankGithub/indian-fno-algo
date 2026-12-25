@@ -92,7 +92,7 @@ export default function IndexChartWorkspace() {
       const result = await getJson<CandleResponse>(`/api/v1/market-data/history?${params.toString()}`);
       setCandles(result.candles);
       setChartUpdated(new Date());
-      if (!result.candles.length) setChartError("No stored candles for this timeframe yet. Candles appear after the Dhan feed has delivered ticks and the candle worker has closed and saved bars. No sample prices are shown.");
+      if (!result.candles.length) setChartError("Dhan returned no historical candles for this selection. Check the selected timeframe, verified index mapping and Dhan Data API access. No sample prices are shown.");
     } catch (e) { setCandles([]); setChartError(e instanceof Error ? e.message : "Unable to load candles"); }
     finally { setChartLoading(false); }
   }, [instrumentId, interval, range]);
@@ -127,13 +127,13 @@ export default function IndexChartWorkspace() {
         <div className="chart-control-group"><span>RANGE</span>{[["1d","1D"],["2d","2D"],["5d","5D"],["1mo","1M"],["3mo","3M"]].map(([value,label]) => <button key={value} className={range === value ? "chart-chip active" : "chart-chip"} onClick={() => setRange(value)}>{label}</button>)}</div>
         <div className="chart-control-group chart-mode-group"><span>VIEW</span><button className={mode === "candles" ? "chart-chip active" : "chart-chip"} onClick={() => setMode("candles")}>Candlestick</button><button className={mode === "line" ? "chart-chip active" : "chart-chip"} onClick={() => setMode("line")}>Line</button></div>
       </div>
-      <div className="chart-legend"><span><i className="legend-up" /> Bullish</span><span><i className="legend-down" /> Bearish</span><span>Bars: {candles.length.toLocaleString("en-IN")}</span><span>Last saved bar: {lastBar}</span><span>{chartUpdated ? `Updated ${chartUpdated.toLocaleTimeString("en-IN")}` : ""}</span></div>
+      <div className="chart-legend"><span><i className="legend-up" /> Bullish</span><span><i className="legend-down" /> Bearish</span><span>Bars: {candles.length.toLocaleString("en-IN")}</span><span>Latest bar: {lastBar}</span><span>{chartUpdated ? `Updated ${chartUpdated.toLocaleTimeString("en-IN")}` : ""}</span></div>
       {chartLoading && <div className="chart-message">Loading {interval} candles…</div>}
       {!chartLoading && candles.length > 0 && <PriceChart candles={candles} mode={mode} />}
       {!chartLoading && candles.length === 0 && <div className="chart-empty"><strong>{chartError ? "Chart data unavailable" : "Waiting for chart data"}</strong><p>{chartError || "Choose a timeframe to load stored market candles."}</p></div>}
-      <div className="index-chart-footer"><span>OHLCV · {interval} · Source: stored market candles</span><span>Hover a candle to inspect Open / High / Low / Close / Volume.</span></div>
+      <div className="index-chart-footer"><span>OHLCV · {interval} · Source: Dhan historical API</span><span>Hover a candle to inspect Open / High / Low / Close / Volume.</span></div>
     </div>
-    <div className="terminal-panel index-candle-table"><div className="panel-heading"><div><span className="eyebrow">RECENT BAR DATA</span><h3>Latest candles</h3></div><span className="muted tiny">Showing last 12 closed bars</span></div><div className="table-scroll"><table className="data-table"><thead><tr><th>Time</th><th>Open</th><th>High</th><th>Low</th><th>Close</th><th>Volume</th></tr></thead><tbody>{candles.slice(-12).reverse().map(c => <tr key={c.timestamp}><td>{new Date(c.timestamp).toLocaleString("en-IN")}</td><td>{fmt(c.open)}</td><td>{fmt(c.high)}</td><td>{fmt(c.low)}</td><td className={Number(c.close) >= Number(c.open) ? "up" : "down"}>{fmt(c.close)}</td><td>{fmt(c.volume, 0)}</td></tr>)}{!candles.length && <tr><td colSpan={6} className="empty-cell">No saved candles for this selection.</td></tr>}</tbody></table></div></div>
+    <div className="terminal-panel index-candle-table"><div className="panel-heading"><div><span className="eyebrow">RECENT BAR DATA</span><h3>Latest candles</h3></div><span className="muted tiny">Showing last 12 closed bars</span></div><div className="table-scroll"><table className="data-table"><thead><tr><th>Time</th><th>Open</th><th>High</th><th>Low</th><th>Close</th><th>Volume</th></tr></thead><tbody>{candles.slice(-12).reverse().map(c => <tr key={c.timestamp}><td>{new Date(c.timestamp).toLocaleString("en-IN")}</td><td>{fmt(c.open)}</td><td>{fmt(c.high)}</td><td>{fmt(c.low)}</td><td className={Number(c.close) >= Number(c.open) ? "up" : "down"}>{fmt(c.close)}</td><td>{fmt(c.volume, 0)}</td></tr>)}{!candles.length && <tr><td colSpan={6} className="empty-cell">No candles returned for this selection.</td></tr>}</tbody></table></div></div>
     <p className="footnote">Live index quotes are supplied by the Dhan feed. The chart uses persisted, completed candles; the newest in-progress candle is not fabricated. Historical chart availability depends on collected or imported candle data. This screen is market-data only and does not place orders.</p>
   </section>;
 }
