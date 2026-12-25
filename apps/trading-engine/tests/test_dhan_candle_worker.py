@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from zoneinfo import ZoneInfo
 
@@ -132,3 +132,28 @@ def test_worker_rejects_unbounded_pending_configuration():
             enabled_underlyings=["NIFTY"],
             max_pending_candles=0,
         )
+
+
+def test_worker_does_not_aggregate_old_ltt_from_a_fresh_quote_packet():
+    worker = DhanCandleIngestionWorker(
+        FakeFeedRunner(),
+        candle_repository=FakeCandleRepository(),
+        enabled_underlyings=["NIFTY"],
+        intervals=["1m"],
+    )
+    received_at = datetime.now(timezone.utc)
+    stale_trade = MarketTick(
+        instrument_id="NSE:NIFTY:INDEX",
+        timestamp=received_at - timedelta(minutes=1),
+        received_at=received_at,
+        last_price=Decimal("100"),
+        bid_price=Decimal("99.5"),
+        ask_price=Decimal("100"),
+        bid_quantity=10,
+        ask_quantity=12,
+    )
+
+    worker._aggregate(stale_trade)
+
+    assert worker.status()["stale_trade_ticks"] == 1
+    assert worker.status()["pending_candles"] == 0
