@@ -84,6 +84,14 @@ async def lifespan(app: FastAPI):
     feed_runner = None
     candle_worker = None
     paper_quote_worker = None
+    try:
+        await asyncio.to_thread(
+            PostgresCandleRepository().ensure_index_instruments,
+            get_enabled_underlyings(),
+        )
+        app.state.index_instrument_seed_error = None
+    except Exception as exc:
+        app.state.index_instrument_seed_error = type(exc).__name__
     dhan_settings = DhanSettings.from_env()
     if dhan_settings.auto_start:
         feed_runner = DhanMarketFeedRunner(settings=dhan_settings)
