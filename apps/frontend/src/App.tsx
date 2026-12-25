@@ -6,6 +6,7 @@ import PaperTradingMonitor from "./PaperTradingMonitor";
 import StrategySignalWorkbench from "./StrategySignalWorkbench";
 import ConfluenceStrategyWorkbench from "./ConfluenceStrategyWorkbench";
 import OptionContractSelector from "./OptionContractSelector";
+import DhanIndexMappingReview from "./DhanIndexMappingReview";
 
 type Health = { status: string; service: string; mode?: string };
 type Provider = {
@@ -122,7 +123,7 @@ export default function App() {
       case "positions": return <><PaperTradingMonitor /><ComingSoon title="Dedicated positions and orders" description="This view will separate open positions, order lifecycle, fills and live mark-to-market from the paper account overview." /></>;
       case "trades": return <ComingSoon title="Trade book & analytics" description="A searchable trade ledger with strategy-wise, daily and monthly performance, drawdown and downloadable reports." />;
       case "risk": return <ComingSoon title="Risk management" description="Central risk limits for daily loss, trade count, position sizing, per-trade exposure and paper-trading kill switch." />;
-      case "contracts": return <><OptionContractSelector /><ComingSoon title="Instrument and contract administration" description="Underlying registry, expiry lifecycle, lot-size and tick-size validation, and verified provider mappings." /></>;
+      case "contracts": return <><DhanIndexMappingReview /><OptionContractSelector /><ComingSoon title="Instrument and contract administration" description="Underlying registry, expiry lifecycle, lot-size and tick-size validation, and verified provider mappings." /></>;
       case "broker": return <ComingSoon title="Broker & market data" description="Dhan authentication readiness, subscription state, WebSocket health, accepted ticks, reconnects and last-message timestamps. No credentials are displayed here." />;
       case "settings": return <ComingSoon title="Settings & system monitoring" description="Application preferences, session configuration, service health, structured logs and audit events." />;
     }

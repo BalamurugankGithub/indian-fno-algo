@@ -765,6 +765,42 @@ async def refresh_dhan_instrument_master(request: Request) -> dict:
     return result
 
 
+@app.get("/api/v1/provider-instrument-masters")
+def list_provider_instrument_master_imports(
+    provider_id: str = Query(default="DHAN", min_length=1, max_length=40),
+    limit: int = Query(default=20, ge=1, le=100),
+) -> dict:
+    """List recent staged provider master imports without exposing credentials."""
+    try:
+        imports = ProviderInstrumentMasterRepository().list_imports(provider_id, limit)
+    except (RuntimeError, ValueError) as exc:
+        raise HTTPException(status_code=422 if isinstance(exc, ValueError) else 503, detail=str(exc)) from exc
+    except psycopg.Error as exc:
+        raise HTTPException(status_code=503, detail="Provider master import listing failed") from exc
+    return {"count": len(imports), "imports": imports}
+
+
+@app.get("/api/v1/provider-instrument-masters/{import_id}/index-candidates")
+def list_provider_index_mapping_candidates(import_id: str) -> dict:
+    """List only Dhan index rows that match an enabled canonical index alias."""
+    from uuid import UUID
+    try:
+        parsed_id = UUID(import_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail="import_id must be a UUID") from exc
+    try:
+        result = ProviderInstrumentMasterRepository().list_index_candidates(
+            parsed_id, {item.symbol for item in get_enabled_underlyings()}
+        )
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except psycopg.Error as exc:
+        raise HTTPException(status_code=503, detail="Index candidate lookup failed") from exc
+    if result is None:
+        raise HTTPException(status_code=404, detail="Provider instrument-master import not found")
+    return result
+
+
 @app.get("/api/v1/provider-instrument-masters/{import_id}")
 def get_provider_instrument_master_import(import_id: str) -> dict:
     from uuid import UUID

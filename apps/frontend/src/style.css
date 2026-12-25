@@ -351,3 +351,28 @@ body{background:#080f1a}
   .live-chain-controls label { flex: 1 1 140px; }
   .live-chain-spot { flex: 1 1 100px; }
 }
+
+
+/* Audited provider index-mapping review */
+.index-review-panel { display: grid; gap: 14px; padding: 18px; }
+.index-review-heading { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+.index-review-heading h2 { margin: 5px 0 0; }
+.index-review-panel > p { margin: 0; max-width: 900px; }
+.index-review-form-row, .index-review-targets { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; align-items: end; }
+.index-review-panel label { display: grid; gap: 6px; color: var(--muted, #9ca3af); font-size: 12px; }
+.index-review-panel select, .index-review-panel input:not([type="checkbox"]), .index-review-panel textarea { width: 100%; min-height: 36px; padding: 8px 10px; border: 1px solid var(--border, #303746); border-radius: 7px; color: var(--text, #e5e7eb); background: var(--surface, #111827); font: inherit; }
+.index-import-meta { display: grid; gap: 5px; padding: 8px 10px; border: 1px solid var(--border, #303746); border-radius: 7px; }
+.index-import-meta span { color: var(--muted, #9ca3af); font-size: 10px; text-transform: uppercase; letter-spacing: .07em; }
+.index-import-meta strong { color: var(--text, #e5e7eb); font-size: 12px; }
+.index-review-targets label { padding: 12px; border: 1px solid var(--border, #303746); border-radius: 8px; }
+.index-review-rationale textarea { resize: vertical; }
+.index-review-ack { display: flex !important; grid-template-columns: auto 1fr; flex-direction: row; align-items: flex-start; gap: 9px !important; color: var(--text, #e5e7eb) !important; }
+.index-review-ack input { margin: 2px 0 0; }
+.index-review-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.index-review-success { display: grid; gap: 6px; padding: 12px 14px; border: 1px solid var(--border, #303746); border-radius: 8px; }
+.index-review-success strong { color: var(--text, #e5e7eb); }
+.index-review-success span, .index-review-success p { color: var(--muted, #9ca3af); font-size: 12px; margin: 0; }
+@media (max-width: 700px) {
+  .index-review-form-row, .index-review-targets { grid-template-columns: 1fr; }
+  .index-review-heading { flex-direction: column; }
+}

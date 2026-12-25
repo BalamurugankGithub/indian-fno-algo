@@ -268,6 +268,92 @@ class ProviderInstrumentMasterRepository:
         }
 
 
+    @staticmethod
+    def _canonical_index_aliases(enabled_underlyings: set[str]) -> dict[str, set[str]]:
+        aliases = {
+            "NIFTY": {"NIFTY", "NIFTY50", "NIFTY50INDEX"},
+            "BANKNIFTY": {"BANKNIFTY", "NIFTYBANK", "NIFTYBANKINDEX"},
+            "SENSEX": {"SENSEX", "BSESENSEX", "SENSEXINDEX", "BSESENSEXINDEX"},
+        }
+        return {
+            f"{'NSE' if symbol in {'NIFTY', 'BANKNIFTY'} else 'BSE'}:{symbol}:INDEX":
+                aliases.get(symbol, {symbol})
+            for symbol in enabled_underlyings
+        }
+
+    def list_imports(self, provider_id: str = "DHAN", limit: int = 20) -> list[dict[str, Any]]:
+        """List recent staged provider masters for operator review."""
+        provider = str(provider_id or "").strip().upper()
+        if not provider:
+            raise ValueError("provider_id is required")
+        if limit < 1 or limit > 100:
+            raise ValueError("limit must be between 1 and 100")
+        with psycopg.connect(self.database_url, row_factory=dict_row) as connection:
+            rows = connection.execute(
+                """
+                SELECT import_id, provider_id, source_label, source_uri,
+                       source_sha256, imported_at, status, total_rows,
+                       accepted_rows, rejected_rows
+                FROM provider_instrument_master_imports
+                WHERE provider_id = %s
+                ORDER BY imported_at DESC
+                LIMIT %s
+                """,
+                (provider, limit),
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def list_index_candidates(
+        self, import_id: UUID, enabled_underlyings: set[str]
+    ) -> dict[str, Any] | None:
+        """Return only staged IDX_I rows whose names match enabled canonical indices."""
+        allowed = self._canonical_index_aliases(enabled_underlyings)
+        with psycopg.connect(self.database_url, row_factory=dict_row) as connection:
+            imported = connection.execute(
+                """
+                SELECT import_id, provider_id, source_label, source_uri,
+                       source_sha256, imported_at, status
+                FROM provider_instrument_master_imports
+                WHERE import_id = %s
+                """,
+                (import_id,),
+            ).fetchone()
+            if imported is None:
+                return None
+            rows = connection.execute(
+                """
+                SELECT row_number, exchange_segment, provider_security_id,
+                       trading_symbol, underlying_symbol
+                FROM provider_instrument_master_rows
+                WHERE import_id = %s AND exchange_segment = 'IDX_I'
+                ORDER BY row_number
+                """,
+                (import_id,),
+            ).fetchall()
+        candidates = []
+        for row in rows:
+            names = {
+                "".join(ch for ch in str(value or "").upper() if ch.isalnum())
+                for value in (row["trading_symbol"], row["underlying_symbol"])
+            }
+            matches = sorted(
+                instrument_id for instrument_id, aliases in allowed.items()
+                if names & aliases
+            )
+            if len(matches) == 1:
+                candidates.append({
+                    "row_number": row["row_number"],
+                    "exchange_segment": row["exchange_segment"],
+                    "provider_security_id": row["provider_security_id"],
+                    "trading_symbol": row["trading_symbol"],
+                    "underlying_symbol": row["underlying_symbol"],
+                    "candidate_instrument_id": matches[0],
+                })
+        result = dict(imported)
+        result["import_id"] = str(result["import_id"])
+        result["index_candidates"] = candidates
+        return result
+
     def verify_index_mappings(
         self,
         *,
@@ -289,17 +375,7 @@ class ProviderInstrumentMasterRepository:
         instrument_ids = [str(item["instrument_id"]).strip() for item in selections]
         if len(row_numbers) != len(set(row_numbers)) or len(instrument_ids) != len(set(instrument_ids)):
             raise ValueError("Index mapping selections must have unique rows and canonical instruments")
-        allowed = {
-            f"{exchange}:{symbol}:INDEX": {
-                "NIFTY": {"NIFTY", "NIFTY50", "NIFTY50INDEX"},
-                "BANKNIFTY": {"BANKNIFTY", "NIFTYBANK", "NIFTYBANKINDEX"},
-                "SENSEX": {"SENSEX", "BSESENSEX", "SENSEXINDEX", "BSESENSEXINDEX"},
-            }.get(symbol, {symbol})
-            for symbol, exchange in (
-                (item, "NSE" if item in {"NIFTY", "BANKNIFTY"} else "BSE")
-                for item in enabled_underlyings
-            )
-        }
+        allowed = self._canonical_index_aliases(enabled_underlyings)
         if any(instrument_id not in allowed for instrument_id in instrument_ids):
             raise ValueError("Only enabled canonical index instruments can be mapped")
         approved = []
