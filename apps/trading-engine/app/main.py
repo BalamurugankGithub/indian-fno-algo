@@ -285,7 +285,7 @@ async def stage_provider_instrument_master(request: Request) -> dict:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except psycopg.Error as exc:
         raise HTTPException(status_code=503, detail="Provider master staging failed; transaction rolled back") from exc
-    result["status"] = "PENDING_REVIEW"
+    result["status"] = "UNCHANGED" if result.get("duplicate") else "PENDING_REVIEW"
     result["trust_status"] = "UNVERIFIED_SOURCE"
     result["verification_performed"] = False
     return result
@@ -328,7 +328,7 @@ async def refresh_dhan_instrument_master(request: Request) -> dict:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except psycopg.Error as exc:
         raise HTTPException(status_code=503, detail="Dhan master staging failed; transaction rolled back") from exc
-    result["status"] = "PENDING_REVIEW"
+    result["status"] = "UNCHANGED" if result.get("duplicate") else "PENDING_REVIEW"
     result["trust_status"] = "UNVERIFIED_SOURCE"
     result["source_transport"] = "HTTPS_OFFICIAL_HOST"
     result["source_signature_verified"] = False
