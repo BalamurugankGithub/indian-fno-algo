@@ -631,6 +631,14 @@ class PaperTradingRepository:
         return {"filled_order_ids": filled, "rejected_orders": rejected, "automatic_exit_order_ids": auto_exits}
 
 
+    def list_quote_enabled_account_ids(self) -> list[str]:
+        """Return only paper accounts that explicitly opted into live quote fills."""
+        with psycopg.connect(self.database_url, row_factory=dict_row) as connection:
+            rows = connection.execute(
+                "SELECT account_id FROM paper_accounts WHERE live_quote_enabled = TRUE ORDER BY account_id"
+            ).fetchall()
+        return [row["account_id"] for row in rows]
+
     def set_quote_execution_enabled(self, account_id: str, enabled: bool) -> dict:
         """Explicitly opt one paper account into or out of quote-driven fills."""
         with psycopg.connect(self.database_url, row_factory=dict_row) as connection:
