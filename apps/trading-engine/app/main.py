@@ -18,6 +18,7 @@ from app.providers.replay import PostgresCandleReplayProvider
 from app.providers.registry import MarketDataProviderRegistry
 from app.providers.dhan import DhanSettings
 from app.providers.dhan_live_feed import DhanMarketFeedRunner
+from app.ingestion.dhan_candle_worker import DhanCandleIngestionWorker
 from app.contracts.backtesting import BacktestRequest, ConfluenceBacktestRequest, ConfluenceWalkForwardRequest
 from app.contracts.derivative_backtesting import DerivativeBacktestRequest, ConfluenceDerivativeBacktestRequest
 from app.contracts.strategy_signals import StrategySignalRequest, ConfluenceStrategyRequest
@@ -67,11 +68,15 @@ async def lifespan(app: FastAPI):
     """Start independently configurable reference-data maintenance tasks."""
     tasks = []
     feed_runner = None
+    candle_worker = None
     dhan_settings = DhanSettings.from_env()
     if dhan_settings.auto_start:
         feed_runner = DhanMarketFeedRunner(settings=dhan_settings)
         try:
-            await asyncio.to_thread(feed_runner.start)
+            feed_started = await asyncio.to_thread(feed_runner.start)
+            if feed_started:
+                candle_worker = DhanCandleIngestionWorker(feed_runner)
+                candle_worker.start()
         except Exception as exc:
             message = str(exc)
             if dhan_settings.access_token:
@@ -80,6 +85,7 @@ async def lifespan(app: FastAPI):
                 message = message.replace(dhan_settings.client_id, "[REDACTED]")
             app.state.dhan_feed_start_error = message[:500]
     app.state.dhan_feed_runner = feed_runner
+    app.state.dhan_candle_worker = candle_worker
 
     contract_enabled = os.getenv(
         "CONTRACT_LIFECYCLE_AUTO_MAINTENANCE_ENABLED", "false"
@@ -98,6 +104,8 @@ async def lifespan(app: FastAPI):
             task.cancel()
         if tasks:
             await asyncio.gather(*tasks, return_exceptions=True)
+        if candle_worker is not None:
+            await asyncio.to_thread(candle_worker.stop)
         if feed_runner is not None:
             await asyncio.to_thread(feed_runner.stop)
 
@@ -127,6 +135,11 @@ def provider_status() -> dict:
             "credentials_exposed": False,
             "order_execution": "DISABLED",
         }
+    )
+    candle_worker = getattr(app.state, "dhan_candle_worker", None)
+    feed_status["candle_ingestion"] = (
+        candle_worker.status() if candle_worker is not None
+        else {"status": "NOT_RUNNING"}
     )
     start_error = getattr(app.state, "dhan_feed_start_error", None)
     if start_error:
