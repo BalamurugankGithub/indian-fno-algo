@@ -30,6 +30,9 @@ type ReviewResponse = {
   approved_rows: Array<{ row_number: number; instrument_id: string; provider_security_id: string; action: string }>;
   verification_method: string;
   trust_status: string;
+  feed_status?: string;
+  feed_start_requested?: boolean;
+  feed_start_error?: string;
 };
 
 async function api<T>(path: string, init?: RequestInit): Promise<T> {
@@ -195,7 +198,7 @@ export default function DhanIndexMappingReview() {
     {result && <div className="index-review-success">
       <strong>Index mappings verified</strong>
       <span>{result.approved_rows.map(row => `${row.instrument_id} → ${row.provider_security_id}`).join(" · ")}</span>
-      <p>Restart the trading-engine service once to load the newly approved mapping snapshot and start the live index feed.</p>
+      <p>Live feed status: <strong>{result.feed_status ?? "UNKNOWN"}</strong>{result.feed_start_error ? ` · startup error: ${result.feed_start_error}` : ""}. The feed retries automatically after approval when auto-start is enabled.</p>
     </div>}
   </section>;
 }
