@@ -56,6 +56,7 @@ def repository():
         connection.execute("DELETE FROM paper_positions WHERE account_id = %s", (ACCOUNT_ID,))
         connection.execute("DELETE FROM paper_orders WHERE account_id = %s", (ACCOUNT_ID,))
         connection.execute("DELETE FROM paper_market_watermarks WHERE account_id = %s", (ACCOUNT_ID,))
+        connection.execute("DELETE FROM paper_quote_watermarks WHERE account_id = %s", (ACCOUNT_ID,))
         connection.execute("DELETE FROM paper_accounts WHERE account_id = %s", (ACCOUNT_ID,))
         connection.execute("DELETE FROM instruments WHERE instrument_id = %s", (CONTRACT_ID,))
 
