@@ -729,6 +729,24 @@ def get_paper_orders(account_id: str) -> dict:
         raise HTTPException(status_code=503, detail="Paper order query failed") from exc
 
 
+@app.get("/api/v1/paper/expiry-reviews")
+def list_paper_position_expiry_reviews(
+    account_id: str | None = None,
+    open_only: bool = True,
+) -> dict:
+    """List paper positions requiring operator review after contract expiry."""
+    try:
+        reviews = PaperTradingRepository().list_expiry_reviews(
+            account_id=account_id,
+            open_only=open_only,
+        )
+        return {"count": len(reviews), "reviews": reviews}
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except psycopg.Error as exc:
+        raise HTTPException(status_code=503, detail="Paper position expiry review lookup failed") from exc
+
+
 @app.get("/api/v1/paper/accounts/{account_id}/positions")
 def get_paper_positions(account_id: str, open_only: bool = True) -> dict:
     try:
