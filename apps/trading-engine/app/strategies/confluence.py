@@ -25,6 +25,8 @@ def generate_confluence_signals(request: ConfluenceStrategyRequest) -> dict:
     for index, candle in enumerate(candles):
         action = "HOLD"
         reason = "INDICATOR_WARMUP"
+        reference_stop_loss = stop_loss
+        reference_target = target
         current_fast = fast[index]
         current_slow = slow[index]
         current_rsi = rsi[index]
@@ -49,6 +51,8 @@ def generate_confluence_signals(request: ConfluenceStrategyRequest) -> dict:
                     reason = "EMA_RSI_VWAP_CONFLUENCE" if request.require_vwap_confirmation else "EMA_RSI_CONFLUENCE"
                     stop_loss = candle.close - current_atr * request.stop_atr_multiple
                     target = candle.close + current_atr * request.target_atr_multiple
+                    reference_stop_loss = stop_loss
+                    reference_target = target
                     in_position = True
                 elif not bullish_trend:
                     reason = "EMA_TREND_NOT_BULLISH"
@@ -61,6 +65,8 @@ def generate_confluence_signals(request: ConfluenceStrategyRequest) -> dict:
                 candidate_stop = candle.close - current_atr * request.stop_atr_multiple
                 if stop_loss is not None:
                     stop_loss = max(stop_loss, candidate_stop)
+                reference_stop_loss = stop_loss
+                reference_target = target
 
                 if stop_loss is not None and candle.close <= stop_loss:
                     action, reason = "EXIT_LONG", "ATR_TRAILING_STOP_CLOSE"
@@ -93,8 +99,8 @@ def generate_confluence_signals(request: ConfluenceStrategyRequest) -> dict:
             "rsi": str(current_rsi) if current_rsi is not None else None,
             "vwap": str(current_vwap) if current_vwap is not None else None,
             "atr": str(current_atr) if current_atr is not None else None,
-            "reference_stop_loss": str(stop_loss) if stop_loss is not None else None,
-            "reference_target": str(target) if target is not None else None,
+            "reference_stop_loss": str(reference_stop_loss) if reference_stop_loss is not None else None,
+            "reference_target": str(reference_target) if reference_target is not None else None,
             "position_after_signal": "LONG" if in_position else "FLAT",
             "execution_status": "NEXT_CANDLE_AVAILABLE" if next_timestamp else "NO_NEXT_CANDLE_IN_INPUT",
         })
