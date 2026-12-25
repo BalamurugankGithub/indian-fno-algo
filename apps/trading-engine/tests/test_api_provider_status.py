@@ -17,7 +17,8 @@ def test_provider_status_does_not_expose_credentials(monkeypatch):
     assert dhan["readiness"] == "READY_FOR_CONNECTION"
     assert dhan["credentials_ready"] is True
     assert dhan["can_connect"] is False
-    assert dhan["live_connection_implemented"] is False
+    assert dhan["live_connection_implemented"] is True
+    assert dhan["auto_start_enabled"] is False
     assert "private-token" not in response.text
     assert "private-client" not in response.text
     assert body["live_order_execution"] == "DISABLED"
