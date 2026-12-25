@@ -71,6 +71,7 @@ def test_worker_retries_database_failures_without_losing_pending_bars():
     assert worker.status()["pending_candles"] == 1
     assert worker.status()["failed_batches"] == 1
 
+    worker._next_retry_at = 0
     worker._persist_pending()
     assert worker.status()["pending_candles"] == 0
     assert worker.status()["persisted_candles"] == 1
