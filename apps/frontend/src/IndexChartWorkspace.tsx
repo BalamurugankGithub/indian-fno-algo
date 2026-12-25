@@ -75,6 +75,7 @@ export default function IndexChartWorkspace() {
   const lastPriceLineRef = useRef<any>(null);
   const loadingOlderRef = useRef(false);
   const olderExhaustedRef = useRef(false);
+  const chartRequestRef = useRef(0);
   const shouldFitContentRef = useRef(true);
   const candleByTime = useMemo(() => new Map(candles.map(c => [Math.floor(new Date(c.timestamp).getTime() / 1000), c])), [candles]);
 
@@ -99,6 +100,7 @@ export default function IndexChartWorkspace() {
     if (range === "CUSTOM" && (!customStart || !customEnd || customStart > customEnd)) {
       setChartError("Choose a valid custom start and end date."); return;
     }
+    const requestId = ++chartRequestRef.current;
     setChartLoading(true); setChartError(""); setHovered(null); setCoverage(""); shouldFitContentRef.current = true; olderExhaustedRef.current = false; setCandles([]);
     try {
       const today = new Date();
@@ -110,6 +112,7 @@ export default function IndexChartWorkspace() {
         start: toIsoIst(from), end: toIsoIst(to, true),
       });
       const result = await getJson<CandleResponse>(`/api/v1/market-data/history?${params.toString()}`);
+      if (requestId !== chartRequestRef.current) return;
       let next = result.candles;
       if (range === "1D" && next.length) {
         const lastDate = istDate(new Date(next[next.length - 1].timestamp));
@@ -122,9 +125,12 @@ export default function IndexChartWorkspace() {
       setChartUpdated(new Date());
       if (!next.length) setChartError("Dhan returned no historical candles for this selection. The API may not retain this interval/date range for your account. No substitute timeframe or sample prices are displayed.");
     } catch (e) {
+      if (requestId !== chartRequestRef.current) return;
       setCandles([]); setCoverage("");
       setChartError(e instanceof Error ? e.message : "Unable to load Dhan historical candles");
-    } finally { setChartLoading(false); }
+    } finally {
+      if (requestId === chartRequestRef.current) setChartLoading(false);
+    }
   }, [instrumentId, interval, range, customStart, customEnd]);
 
   useEffect(() => {
@@ -214,6 +220,7 @@ export default function IndexChartWorkspace() {
       if (startDate < earliest) startDate = earliest;
       if (endDate < startDate || oldestDate <= earliest) { olderExhaustedRef.current = true; return; }
       loadingOlderRef.current = true;
+      const requestId = chartRequestRef.current;
       setLoadingOlder(true);
       try {
         const params = new URLSearchParams({
@@ -221,6 +228,7 @@ export default function IndexChartWorkspace() {
           start: toIsoIst(startDate), end: toIsoIst(endDate, true),
         });
         const result = await getJson<CandleResponse>("/api/v1/market-data/history?" + params.toString());
+        if (requestId !== chartRequestRef.current) return;
         const olderCandles = result.candles.filter(c => new Date(c.timestamp).getTime() < new Date(oldest.timestamp).getTime());
         if (!olderCandles.length) {
           olderExhaustedRef.current = true;
@@ -237,8 +245,10 @@ export default function IndexChartWorkspace() {
         const coverageEnd = result.available_history_end ? new Date(result.available_history_end).toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata" }) : "";
         if (coverageStart && coverageEnd) setCoverage(coverageStart + " – " + coverageEnd + " · " + result.request_batches + " batches");
       } catch (error) {
-        olderExhaustedRef.current = true;
-        setChartError(error instanceof Error ? error.message : "Unable to load older Dhan candles.");
+        if (requestId === chartRequestRef.current) {
+          olderExhaustedRef.current = true;
+          setChartError(error instanceof Error ? error.message : "Unable to load older Dhan candles.");
+        }
       } finally {
         loadingOlderRef.current = false;
         setLoadingOlder(false);
