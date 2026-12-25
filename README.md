@@ -220,3 +220,9 @@ on the following validation window. Validation windows do not overlap, and
 each fold is independently capitalized; the report keeps training metrics
 separate from out-of-sample metrics. This is a rolling research evaluation,
 not an optimizer guarantee or a live trading mode.
+
+
+The dashboard confluence workbench also exposes walk-forward validation:
+choose training and validation bar counts, then run a two-set EMA parameter
+comparison. It displays per-fold selected parameters and out-of-sample results;
+capital resets independently for each validation fold.
