@@ -178,3 +178,12 @@ rate, profit factor, max drawdown and equity curve are returned. A final-bar
 signal without a following candle is not filled; any open position is
 liquidated at the final candle close. This is a deterministic backtest, not
 paper or live order execution.
+
+
+For registered NIFTY/BANKNIFTY option contracts, the lot-sized variant is
+`POST /api/v1/backtests/derivatives/confluence/run`. It requires a canonical
+`contract_id`, a matching confluence strategy candle series, and a lot count.
+Quantity is derived from the canonical instrument registry
+(`lots × lot_size`); the request cannot override lot size. Historical candles
+must not extend beyond the registered expiry date. No expiry settlement is
+simulated.
