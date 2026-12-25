@@ -6,6 +6,7 @@ import psycopg
 import pytest
 
 from app.contracts.market_data import Candle
+from app.contracts.market_tick import MarketTick
 from app.contracts.paper_trading import PaperAccountCreate, PaperEntryOrderRequest, PaperExitOrderRequest, PaperRiskPreviewRequest
 from app.contracts.strategy_signals import StrategySignalRequest
 from app.strategies.ema_crossover import generate_ema_crossover_signals
@@ -28,6 +29,7 @@ def repository():
         connection.execute("DELETE FROM paper_positions WHERE account_id = %s", (ACCOUNT_ID,))
         connection.execute("DELETE FROM paper_orders WHERE account_id = %s", (ACCOUNT_ID,))
         connection.execute("DELETE FROM paper_market_watermarks WHERE account_id = %s", (ACCOUNT_ID,))
+        connection.execute("DELETE FROM paper_quote_watermarks WHERE account_id = %s", (ACCOUNT_ID,))
         connection.execute("DELETE FROM paper_accounts WHERE account_id = %s", (ACCOUNT_ID,))
         connection.execute("DELETE FROM instruments WHERE instrument_id = %s", (CONTRACT_ID,))
         connection.execute(
@@ -580,3 +582,149 @@ def test_expired_open_paper_position_is_flagged_without_auto_settlement(reposito
     assert reviews[0]["position_status"] == "OPEN"
     assert repository.list_positions(ACCOUNT_ID)[0]["status"] == "OPEN"
     assert repository.account_summary(ACCOUNT_ID)["open_positions"] == 1
+
+
+
+def quote_tick(received_at, *, bid="100.00", ask="100.05",
+               bid_quantity=100, ask_quantity=100) -> MarketTick:
+    return MarketTick(
+        instrument_id=CONTRACT_ID,
+        timestamp=received_at - timedelta(hours=1),
+        received_at=received_at,
+        last_price=Decimal("100"),
+        bid_price=Decimal(bid),
+        ask_price=Decimal(ask),
+        bid_quantity=bid_quantity,
+        ask_quantity=ask_quantity,
+    )
+
+
+def test_quote_entry_requires_account_opt_in_and_fills_at_ask(repository):
+    enabled = get_enabled_underlyings()
+    order = repository.submit_entry(PaperEntryOrderRequest(
+        account_id=ACCOUNT_ID,
+        client_order_id="quote-entry",
+        contract_id=CONTRACT_ID,
+        lots=1,
+        stop_loss_price=Decimal("90"),
+        target_price=Decimal("120"),
+    ), enabled)
+    received_at = datetime(2027, 1, 4, 3, 45, tzinfo=timezone.utc)
+
+    with pytest.raises(ValueError, match="not explicitly enabled"):
+        repository.process_quote(
+            ACCOUNT_ID, quote_tick(received_at), enabled, observed_at=received_at
+        )
+
+    setting = repository.set_quote_execution_enabled(ACCOUNT_ID, True)
+    assert setting["live_quote_enabled"] is True
+    result = repository.process_quote(
+        ACCOUNT_ID, quote_tick(received_at), enabled, observed_at=received_at
+    )
+
+    assert order["order_id"] in result["filled_order_ids"]
+    position = repository.list_positions(ACCOUNT_ID)[0]
+    # Ask 100.05 + 5 bps, rounded adversely up to the 0.05 tick.
+    assert position["entry_price"] == Decimal("100.15")
+    assert position["opened_at"] == received_at
+    assert result["execution_mode"] == "PAPER_ONLY"
+
+
+def test_quote_entry_waits_when_displayed_ask_size_is_insufficient(repository):
+    enabled = get_enabled_underlyings()
+    order = repository.submit_entry(PaperEntryOrderRequest(
+        account_id=ACCOUNT_ID,
+        client_order_id="quote-entry-small-depth",
+        contract_id=CONTRACT_ID,
+        lots=1,
+        stop_loss_price=Decimal("90"),
+        target_price=Decimal("120"),
+    ), enabled)
+    repository.set_quote_execution_enabled(ACCOUNT_ID, True)
+    received_at = datetime(2027, 1, 4, 3, 45, tzinfo=timezone.utc)
+
+    result = repository.process_quote(
+        ACCOUNT_ID,
+        quote_tick(received_at, ask_quantity=10),
+        enabled,
+        observed_at=received_at,
+    )
+
+    assert result["filled_order_ids"] == []
+    assert result["waiting_orders"] == [{
+        "order_id": order["order_id"],
+        "reason": "INSUFFICIENT_DISPLAYED_LIQUIDITY",
+    }]
+    assert repository.list_orders(ACCOUNT_ID)[0]["status"] == "PENDING"
+    assert repository.list_positions(ACCOUNT_ID) == []
+
+
+def test_quote_stop_loss_uses_executable_bid_and_quote_watermark(repository):
+    enabled = get_enabled_underlyings()
+    order = repository.submit_entry(PaperEntryOrderRequest(
+        account_id=ACCOUNT_ID,
+        client_order_id="quote-stop-entry",
+        contract_id=CONTRACT_ID,
+        lots=1,
+        stop_loss_price=Decimal("90"),
+        target_price=Decimal("120"),
+    ), enabled)
+    repository.set_quote_execution_enabled(ACCOUNT_ID, True)
+    received_at = datetime(2027, 1, 4, 3, 45, tzinfo=timezone.utc)
+    entry = repository.process_quote(
+        ACCOUNT_ID, quote_tick(received_at), enabled, observed_at=received_at
+    )
+    assert order["order_id"] in entry["filled_order_ids"]
+
+    next_received = received_at + timedelta(seconds=1)
+    stop = repository.process_quote(
+        ACCOUNT_ID,
+        quote_tick(next_received, bid="89.90", ask="90.00"),
+        enabled,
+        observed_at=next_received,
+    )
+    assert len(stop["automatic_exit_order_ids"]) == 1
+    assert repository.list_positions(ACCOUNT_ID) == []
+    with pytest.raises(ValueError, match="Duplicate or out-of-order"):
+        repository.process_quote(
+            ACCOUNT_ID,
+            quote_tick(next_received, bid="89.90", ask="90.00"),
+            enabled,
+            observed_at=next_received,
+        )
+
+
+def test_quote_manual_exit_fills_at_bid(repository):
+    enabled = get_enabled_underlyings()
+    entry_order = repository.submit_entry(PaperEntryOrderRequest(
+        account_id=ACCOUNT_ID,
+        client_order_id="quote-manual-entry",
+        contract_id=CONTRACT_ID,
+        lots=1,
+        stop_loss_price=Decimal("90"),
+        target_price=Decimal("120"),
+    ), enabled)
+    repository.set_quote_execution_enabled(ACCOUNT_ID, True)
+    received_at = datetime(2027, 1, 4, 3, 45, tzinfo=timezone.utc)
+    repository.process_quote(
+        ACCOUNT_ID, quote_tick(received_at), enabled, observed_at=received_at
+    )
+    position = repository.list_positions(ACCOUNT_ID)[0]
+    exit_order = repository.submit_exit(PaperExitOrderRequest(
+        account_id=ACCOUNT_ID,
+        client_order_id="quote-manual-exit",
+        position_id=str(position["position_id"]),
+    ))
+
+    next_received = received_at + timedelta(seconds=1)
+    result = repository.process_quote(
+        ACCOUNT_ID,
+        quote_tick(next_received, bid="105.00", ask="105.05"),
+        enabled,
+        observed_at=next_received,
+    )
+
+    assert exit_order["order_id"] in result["filled_order_ids"]
+    assert repository.list_positions(ACCOUNT_ID) == []
+    closed = repository.list_positions(ACCOUNT_ID, open_only=False)[0]
+    assert closed["exit_price"] == Decimal("104.90")
