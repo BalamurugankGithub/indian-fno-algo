@@ -19,6 +19,7 @@ from app.providers.registry import MarketDataProviderRegistry
 from app.providers.dhan import DhanSettings
 from app.providers.dhan_live_feed import DhanMarketFeedRunner
 from app.ingestion.dhan_candle_worker import DhanCandleIngestionWorker
+from app.ingestion.dhan_paper_quote_worker import DhanPaperQuoteWorker
 from app.contracts.backtesting import BacktestRequest, ConfluenceBacktestRequest, ConfluenceWalkForwardRequest
 from app.contracts.derivative_backtesting import DerivativeBacktestRequest, ConfluenceDerivativeBacktestRequest
 from app.contracts.strategy_signals import StrategySignalRequest, ConfluenceStrategyRequest
@@ -71,6 +72,7 @@ async def lifespan(app: FastAPI):
     tasks = []
     feed_runner = None
     candle_worker = None
+    paper_quote_worker = None
     dhan_settings = DhanSettings.from_env()
     if dhan_settings.auto_start:
         feed_runner = DhanMarketFeedRunner(settings=dhan_settings)
@@ -79,6 +81,15 @@ async def lifespan(app: FastAPI):
             if feed_started:
                 candle_worker = DhanCandleIngestionWorker(feed_runner)
                 candle_worker.start()
+                quote_auto_start = os.getenv(
+                    "DHAN_PAPER_QUOTE_EXECUTION_AUTO_START", "false"
+                ).strip().lower() in {"1", "true", "yes", "on"}
+                if quote_auto_start:
+                    try:
+                        paper_quote_worker = DhanPaperQuoteWorker(feed_runner)
+                        paper_quote_worker.start()
+                    except Exception as exc:
+                        app.state.dhan_paper_quote_worker_start_error = type(exc).__name__
         except Exception as exc:
             message = str(exc)
             if dhan_settings.access_token:
@@ -88,6 +99,7 @@ async def lifespan(app: FastAPI):
             app.state.dhan_feed_start_error = message[:500]
     app.state.dhan_feed_runner = feed_runner
     app.state.dhan_candle_worker = candle_worker
+    app.state.dhan_paper_quote_worker = paper_quote_worker
 
     contract_enabled = os.getenv(
         "CONTRACT_LIFECYCLE_AUTO_MAINTENANCE_ENABLED", "false"
@@ -108,8 +120,15 @@ async def lifespan(app: FastAPI):
             await asyncio.gather(*tasks, return_exceptions=True)
         if feed_runner is not None:
             await asyncio.to_thread(feed_runner.stop)
+        if paper_quote_worker is not None:
+            await asyncio.to_thread(paper_quote_worker.stop)
         if candle_worker is not None:
             await asyncio.to_thread(candle_worker.stop)
+        app.state.dhan_feed_runner = None
+        app.state.dhan_candle_worker = None
+        app.state.dhan_paper_quote_worker = None
+        app.state.dhan_feed_start_error = None
+        app.state.dhan_paper_quote_worker_start_error = None
 
 
 app = FastAPI(
@@ -143,6 +162,16 @@ def provider_status() -> dict:
         candle_worker.status() if candle_worker is not None
         else {"status": "NOT_RUNNING"}
     )
+    paper_quote_worker = getattr(app.state, "dhan_paper_quote_worker", None)
+    feed_status["paper_quote_execution"] = (
+        paper_quote_worker.status() if paper_quote_worker is not None
+        else {"status": "NOT_RUNNING"}
+    )
+    quote_worker_start_error = getattr(app.state, "dhan_paper_quote_worker_start_error", None)
+    if quote_worker_start_error:
+        feed_status["paper_quote_execution"] = {
+            "status": "STARTUP_ERROR", "error_type": quote_worker_start_error,
+        }
     start_error = getattr(app.state, "dhan_feed_start_error", None)
     if start_error:
         feed_status["status"] = "STARTUP_ERROR"

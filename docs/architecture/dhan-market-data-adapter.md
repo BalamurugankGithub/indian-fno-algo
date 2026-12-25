@@ -57,7 +57,7 @@ them through the existing pure parser, verified-mapping resolver and tick
 quality gate. It subscribes to Full packets for active canonical NIFTY and BANKNIFTY
 instruments only. It exposes two independent bounded queues: one for canonical
 ticks used by candle aggregation, and one for two-sided top-of-book quotes
-with positive bid/ask quantities for future paper-execution consumers. Queue
+with positive bid/ask quantities for the opt-in paper quote worker. Queue
 overflow is counted rather than blocking the feed. Provider `timestamp` is the
 last-trade time (LTT); local `received_at` is tracked separately so an old LTT
 does not make a newly received order-book snapshot appear stale. The candle
@@ -74,5 +74,7 @@ The runtime is disabled by default and requires all of:
 The application reports feed readiness, connection state, subscription count,
 accepted/rejected packets and last error without exposing credentials. Shutdown
 closes the WebSocket and joins its worker thread. Live data has not been tested because the account holder's Data API subscription
-and credentials are not yet configured. The independent quote queue is only
-market-data groundwork; no live paper-fill worker consumes it yet.
+and credentials are not yet configured. An optional paper-only quote worker can consume the independent quote queue
+when `DHAN_PAPER_QUOTE_EXECUTION_AUTO_START=true`; it processes only accounts
+whose `live_quote_enabled` flag was explicitly enabled. The worker is off by
+default and exposes non-secret processing counters in provider status.
