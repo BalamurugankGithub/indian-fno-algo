@@ -9,7 +9,7 @@ from app.contracts.market_tick import MarketTick
 INDIA = ZoneInfo("Asia/Kolkata")
 
 
-def make_tick(hour, minute, price, cumulative, quantity=1, *, day=25, second=0):
+def make_tick(hour, minute, price, cumulative, quantity=1, *, day=24, second=0):
     return MarketTick(
         instrument_id="NSE:NIFTY:INDEX",
         timestamp=datetime(2026, 12, day, hour, minute, second, tzinfo=INDIA),
@@ -35,7 +35,7 @@ def test_five_minute_aggregator_builds_ohlcv_from_cumulative_volume():
     assert candle.volume == 15
     assert candle.source.value == "BROKER"
 
-    next_bar = aggregator.flush(datetime(2026, 12, 25, 9, 25, tzinfo=INDIA))
+    next_bar = aggregator.flush(datetime(2026, 12, 24, 9, 25, tzinfo=INDIA))
     assert len(next_bar) == 1
     assert next_bar[0].open == Decimal("101")
     assert next_bar[0].volume == 5
@@ -74,8 +74,25 @@ def test_aggregator_drops_incomplete_terminal_thirty_minute_interval():
 def test_daily_aggregator_flushes_only_after_market_close():
     aggregator = TickCandleAggregator("1d")
     aggregator.on_tick(make_tick(9, 15, "100", 100, 5))
-    assert aggregator.flush(datetime(2026, 12, 25, 15, 29, tzinfo=INDIA)) == []
-    candles = aggregator.flush(datetime(2026, 12, 25, 15, 30, tzinfo=INDIA))
+    assert aggregator.flush(datetime(2026, 12, 24, 15, 29, tzinfo=INDIA)) == []
+    candles = aggregator.flush(datetime(2026, 12, 24, 15, 30, tzinfo=INDIA))
     assert len(candles) == 1
     assert candles[0].interval == "1d"
     assert candles[0].volume == 5
+
+
+def test_aggregator_rejects_weekends_and_nse_fo_holidays():
+    aggregator = TickCandleAggregator("1m")
+
+    # Saturday is never a regular NSE trading day.
+    weekend = make_tick(9, 15, "100", 1, day=26)
+    assert aggregator.on_tick(weekend) == []
+
+    # Christmas is a published NSE F&O weekday closure in the bundled calendar.
+    holiday = make_tick(9, 15, "100", 1, day=25)
+    assert aggregator.on_tick(holiday) == []
+
+    status = aggregator.status()
+    assert status["closed_market_ticks"] == 2
+    assert status["accepted_ticks"] == 0
+    assert status["open_bars"] == 0
