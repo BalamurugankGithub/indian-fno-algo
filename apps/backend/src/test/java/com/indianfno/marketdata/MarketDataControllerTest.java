@@ -237,13 +237,13 @@ class MarketDataControllerTest {
         when(tradingEngine.runConfluenceBacktest(anyString()))
                 .thenReturn(ResponseEntity.ok()
                         .contentType(MediaType.APPLICATION_JSON)
-                        .body("{\\"summary\\":{\\"trade_count\\":1},\\"execution_assumptions\\":{\\"execution_mode\\":\\"BACKTEST_ONLY\\"}}"));
+                        .body("{\"summary\":{\"trade_count\":1},\"execution_assumptions\":{\"execution_mode\":\"BACKTEST_ONLY\"}}"));
 
         mvc.perform(post("/api/v1/backtests/confluence/run")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\\"strategy\\":{},\\"starting_capital\\":\\"100000\\"}"))
+                        .content("{\"strategy\":{},\"starting_capital\":\"100000\"}"))
                 .andExpect(status().isOk())
-                .andExpect(content().json("{\\"summary\\":{\\"trade_count\\":1},\\"execution_assumptions\\":{\\"execution_mode\\":\\"BACKTEST_ONLY\\"}}"));
+                .andExpect(content().json("{\"summary\":{\"trade_count\":1},\"execution_assumptions\":{\"execution_mode\":\"BACKTEST_ONLY\"}}"));
     }
 
 }
