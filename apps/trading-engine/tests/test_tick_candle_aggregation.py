@@ -92,7 +92,18 @@ def test_aggregator_rejects_weekends_and_nse_fo_holidays():
     holiday = make_tick(9, 15, "100", 1, day=25)
     assert aggregator.on_tick(holiday) == []
 
+    # The published 2027 Diwali Muhurat date is a special session, not a
+    # regular session supported by this aggregator.
+    muhurat = MarketTick(
+        instrument_id="NSE:NIFTY:INDEX",
+        timestamp=datetime(2027, 10, 29, 9, 15, tzinfo=INDIA),
+        last_price=Decimal("100"),
+        last_quantity=1,
+        cumulative_volume=1,
+    )
+    assert aggregator.on_tick(muhurat) == []
+
     status = aggregator.status()
-    assert status["closed_market_ticks"] == 2
+    assert status["closed_market_ticks"] == 3
     assert status["accepted_ticks"] == 0
     assert status["open_bars"] == 0
