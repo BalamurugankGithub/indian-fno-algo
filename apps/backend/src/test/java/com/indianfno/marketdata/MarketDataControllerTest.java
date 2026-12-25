@@ -246,4 +246,19 @@ class MarketDataControllerTest {
                 .andExpect(content().json("{\"summary\":{\"trade_count\":1},\"execution_assumptions\":{\"execution_mode\":\"BACKTEST_ONLY\"}}"));
     }
 
+
+    @Test
+    void confluenceDerivativeBacktestEndpointForwardsJsonRequest() throws Exception {
+        when(tradingEngine.runConfluenceDerivativeBacktest(anyString()))
+                .thenReturn(ResponseEntity.ok()
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .body("{\\"contract\\":{\\"lot_size\\":65},\\"summary\\":{\\"trade_count\\":1}}"));
+
+        mvc.perform(post("/api/v1/backtests/derivatives/confluence/run")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\\"contract_id\\":\\"NSE:NIFTY:2027-01-28:25000:CE\\"}"))
+                .andExpect(status().isOk())
+                .andExpect(content().json("{\\"contract\\":{\\"lot_size\\":65},\\"summary\\":{\\"trade_count\\":1}}"));
+    }
+
 }
