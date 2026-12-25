@@ -29,6 +29,9 @@ def test_tick_rejects_naive_timestamp_and_zero_price():
         MarketTick(instrument_id="NSE:NIFTY:INDEX", timestamp=NOW.replace(tzinfo=None), last_price=100)
     with pytest.raises(ValidationError):
         MarketTick(instrument_id="NSE:NIFTY:INDEX", timestamp=NOW, last_price=0)
+    with pytest.raises(ValidationError, match="received_at must include a timezone"):
+        MarketTick(instrument_id="NSE:NIFTY:INDEX", timestamp=NOW,
+                   received_at=NOW.replace(tzinfo=None), last_price=100)
 
 
 def test_tick_requires_complete_consistent_ohlc_snapshot():
@@ -42,20 +45,32 @@ def test_tick_requires_complete_consistent_ohlc_snapshot():
                    open=100, high=105, low=95, close=102)
 
 
-def test_tick_quality_gate_normalizes_to_utc_and_accepts_fresh_tick():
+def test_tick_quality_gate_normalizes_to_utc_and_records_receipt_time():
     gate = TickQualityGate()
     local = tick().model_copy(update={"timestamp": NOW.astimezone(timezone(timedelta(hours=5, minutes=30)))})
     accepted = gate.accept(local, observed_at=NOW)
-    assert accepted.timestamp.tzinfo == timezone.utc\n    assert accepted.received_at == NOW
+    assert accepted.timestamp.tzinfo == timezone.utc
+    assert accepted.received_at == NOW
 
 
-def test_tick_quality_gate_rejects_stale_and_future_ticks_without_advancing_watermark():
+def test_tick_quality_gate_rejects_stale_receipt_and_future_source_time():
     gate = TickQualityGate(max_age=timedelta(seconds=5), max_future_skew=timedelta(seconds=1))
-    with pytest.raises(ValueError, match="stale"):
-        gate.accept(tick(seconds=-6), observed_at=NOW)
+    stale_receipt = tick().model_copy(update={"received_at": NOW - timedelta(seconds=6)})
+    with pytest.raises(ValueError, match="receipt is stale"):
+        gate.accept(stale_receipt, observed_at=NOW)
     with pytest.raises(ValueError, match="future"):
         gate.accept(tick(seconds=2), observed_at=NOW)
-    accepted = gate.accept(tick(), observed_at=NOW)\n    assert accepted.timestamp == tick().timestamp\n    assert accepted.received_at == NOW
+    accepted = gate.accept(tick(), observed_at=NOW)
+    assert accepted.timestamp == tick().timestamp
+    assert accepted.received_at == NOW
+
+
+def test_old_last_trade_time_is_accepted_when_snapshot_was_just_received():
+    gate = TickQualityGate(max_age=timedelta(seconds=5))
+    old_ltt = tick(seconds=-3600)
+    accepted = gate.accept(old_ltt, observed_at=NOW)
+    assert accepted.timestamp == NOW - timedelta(hours=1)
+    assert accepted.received_at == NOW
 
 
 def test_tick_quality_gate_rejects_duplicates_and_out_of_order_ticks():
@@ -63,7 +78,7 @@ def test_tick_quality_gate_rejects_duplicates_and_out_of_order_ticks():
     first = tick(seconds=1)
     gate.accept(first, observed_at=NOW + timedelta(seconds=1))
     with pytest.raises(ValueError, match="Duplicate"):
-        gate.accept(first, observed_at=NOW + timedelta(seconds=1))
+        gate.accept(first, observed_at=NOW + timedelta(seconds=2))
     with pytest.raises(ValueError, match="Out-of-order"):
         gate.accept(tick(seconds=0), observed_at=NOW + timedelta(seconds=1))
 
@@ -79,8 +94,11 @@ def test_tick_quality_gate_tracks_instruments_independently_and_can_reset():
     gate = TickQualityGate()
     gate.accept(tick(seconds=2), observed_at=NOW + timedelta(seconds=2))
     other = tick(seconds=0, instrument_id="NSE:BANKNIFTY:INDEX")
-    assert gate.accept(other, observed_at=NOW) == other
+    accepted_other = gate.accept(other, observed_at=NOW)
+    assert accepted_other.timestamp == other.timestamp
+    assert accepted_other.received_at == NOW
     gate.reset("NSE:NIFTY:INDEX")
-    assert gate.accept(tick(seconds=0), observed_at=NOW) == tick()
+    accepted = gate.accept(tick(seconds=0), observed_at=NOW)
+    assert accepted.timestamp == tick().timestamp
+    assert accepted.received_at == NOW
     gate.reset()
-\n\ndef test_old_last_trade_time_is_accepted_when_quote_was_just_received():\n    gate = TickQualityGate(max_age=timedelta(seconds=5))\n    old_ltt = tick(seconds=-3600)\n    accepted = gate.accept(old_ltt, observed_at=NOW)\n    assert accepted.timestamp == NOW - timedelta(hours=1)\n    assert accepted.received_at == NOW\n
