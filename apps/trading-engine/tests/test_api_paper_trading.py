@@ -158,3 +158,58 @@ def test_paper_exit_requires_timestamp_and_interval_together():
         "execution_timestamp": "2027-01-04T09:20:00+05:30",
     })
     assert response.status_code == 422
+
+
+def test_paper_quote_execution_toggle_requires_explicit_account_setting(monkeypatch):
+    class FakeRepository:
+        def set_quote_execution_enabled(self, account_id, enabled):
+            assert account_id == "paper-api-test"
+            assert enabled is True
+            return {"account_id": account_id, "live_quote_enabled": enabled}
+
+    monkeypatch.setattr("app.main.PaperTradingRepository", FakeRepository)
+    response = client.post(
+        "/api/v1/paper/accounts/paper-api-test/quote-execution",
+        json={"enabled": True},
+    )
+    assert response.status_code == 200
+    assert response.json()["live_quote_enabled"] is True
+
+
+def test_paper_quote_processing_passes_canonical_tick_to_repository(monkeypatch):
+    class FakeRepository:
+        def process_quote(self, account_id, tick, enabled_underlyings):
+            assert account_id == "paper-api-test"
+            assert tick.instrument_id == "NSE:NIFTY:2027-01-28:25000:CE"
+            assert tick.bid_quantity == 100
+            return {"execution_mode": "PAPER_ONLY", "filled_order_ids": []}
+
+    monkeypatch.setattr("app.main.PaperTradingRepository", FakeRepository)
+    response = client.post("/api/v1/paper/market-data/process-quote", json={
+        "account_id": "paper-api-test",
+        "tick": {
+            "instrument_id": "NSE:NIFTY:2027-01-28:25000:CE",
+            "timestamp": "2027-01-04T03:45:00Z",
+            "received_at": "2027-01-04T04:45:00Z",
+            "last_price": "100",
+            "bid_price": "99.95",
+            "ask_price": "100.00",
+            "bid_quantity": 100,
+            "ask_quantity": 100
+        }
+    })
+    assert response.status_code == 200
+    assert response.json()["execution_mode"] == "PAPER_ONLY"
+
+
+def test_paper_quote_processing_rejects_missing_depth():
+    response = client.post("/api/v1/paper/market-data/process-quote", json={
+        "account_id": "paper-api-test",
+        "tick": {
+            "instrument_id": "NSE:NIFTY:2027-01-28:25000:CE",
+            "timestamp": "2027-01-04T03:45:00Z",
+            "received_at": "2027-01-04T03:45:00Z",
+            "last_price": "100"
+        }
+    })
+    assert response.status_code == 422
