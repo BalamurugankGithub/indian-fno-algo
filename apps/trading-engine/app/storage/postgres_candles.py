@@ -208,6 +208,74 @@ class PostgresCandleRepository:
         with psycopg.connect(self.database_url, row_factory=dict_row) as connection:
             return [dict(row) for row in connection.execute(query, params).fetchall()]
 
+    def select_option_contract(
+        self, *,
+        underlying: str,
+        option_type: str,
+        spot_price: Decimal,
+        expiry_date: date | None = None,
+        moneyness: str = "ATM",
+        max_distance_pct: Decimal = Decimal("5"),
+    ) -> dict | None:
+        """Select a deterministic nearest-expiry option from active canonical contracts."""
+        if moneyness not in {"ATM", "ITM", "OTM"}:
+            raise ValueError("moneyness must be ATM, ITM, or OTM")
+        if option_type not in {"CE", "PE"}:
+            raise ValueError("option_type must be CE or PE")
+        if spot_price <= Decimal('0') or max_distance_pct <= Decimal('0'):
+            raise ValueError("spot_price and max_distance_pct must be positive")
+
+        contracts = self.list_contracts(
+            underlying=underlying,
+            expiry=expiry_date.isoformat() if expiry_date else None,
+            instrument_type="OPTION",
+            option_type=option_type,
+        )
+        if not contracts:
+            return None
+
+        expiries = sorted({item["expiry_date"] for item in contracts if item["expiry_date"] is not None})
+        for candidate_expiry in expiries:
+            same_expiry = [item for item in contracts if item["expiry_date"] == candidate_expiry]
+            eligible = []
+            for item in same_expiry:
+                strike = Decimal(item["strike_price"])
+                if moneyness == "ITM":
+                    is_moneyness_match = strike < spot_price if option_type == "CE" else strike > spot_price
+                elif moneyness == "OTM":
+                    is_moneyness_match = strike > spot_price if option_type == "CE" else strike < spot_price
+                else:
+                    is_moneyness_match = True
+                if not is_moneyness_match:
+                    continue
+                distance = abs(strike - spot_price)
+                distance_pct = distance / spot_price * Decimal("100")
+                if distance_pct <= max_distance_pct:
+                    eligible.append((distance, strike, item, distance_pct))
+            if eligible:
+                distance, strike, selected, distance_pct = min(
+                    eligible, key=lambda row: (row[0], row[1])
+                )
+                return {
+                    "selection_method": f"NEAREST_EXPIRY_{moneyness}",
+                    "underlying": underlying,
+                    "option_type": option_type,
+                    "moneyness": moneyness,
+                    "spot_price": str(spot_price),
+                    "expiry_date": candidate_expiry.isoformat(),
+                    "strike_distance": str(distance),
+                    "strike_distance_pct": str(distance_pct),
+                    "max_distance_pct": str(max_distance_pct),
+                    "candidate_count": len(eligible),
+                    "selected_contract": selected,
+                    "limitations": [
+                        "Selection uses registered expiry and strike metadata only.",
+                        "No option Greeks, implied volatility, bid-ask spread, or liquidity ranking is applied.",
+                        "Spot price is supplied by the caller and is not a live quote.",
+                    ],
+                }
+        return None
+
     def save_candles(
         self,
         candles: list[Candle],
