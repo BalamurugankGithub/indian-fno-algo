@@ -45,6 +45,78 @@ class PaperTradingRepository:
         ).fetchone()
         return Instrument.model_validate(row) if row else None
 
+    def flag_expired_open_positions(
+        self, *, as_of_date, enabled_underlyings: set[str],
+    ) -> dict:
+        """Create idempotent operator reviews for open positions past expiry.
+
+        This method deliberately does not change position status, cash, P&L,
+        orders, or trades. Settlement requires a separately verified price.
+        """
+        symbols = sorted({symbol.strip().upper() for symbol in enabled_underlyings if symbol.strip()})
+        if not symbols:
+            return {"as_of_date": as_of_date.isoformat(), "flagged_count": 0, "reviews": []}
+        with psycopg.connect(self.database_url, row_factory=dict_row) as connection:
+            with connection.transaction():
+                connection.execute(
+                    "SELECT pg_advisory_xact_lock(hashtext('paper-position-expiry-review'))"
+                )
+                rows = connection.execute(
+                    """
+                    WITH expired_positions AS (
+                        SELECT p.position_id, p.account_id, p.contract_id, i.expiry_date
+                        FROM paper_positions AS p
+                        JOIN instruments AS i ON i.instrument_id = p.contract_id
+                        WHERE p.status = 'OPEN'
+                          AND i.instrument_type = 'OPTION'
+                          AND i.segment = 'DERIVATIVES'
+                          AND i.expiry_date < %s
+                          AND i.underlying_symbol = ANY(%s)
+                        ORDER BY i.expiry_date, p.position_id
+                        FOR UPDATE OF p
+                    )
+                    INSERT INTO paper_position_expiry_reviews (
+                        position_id, account_id, contract_id, expiry_date
+                    )
+                    SELECT position_id, account_id, contract_id, expiry_date
+                    FROM expired_positions
+                    ON CONFLICT (position_id) DO NOTHING
+                    RETURNING review_id, position_id, account_id, contract_id,
+                              expiry_date, status, reason, created_at
+                    """,
+                    (as_of_date, symbols),
+                ).fetchall()
+        return {
+            "as_of_date": as_of_date.isoformat(),
+            "flagged_count": len(rows),
+            "reviews": [dict(row) for row in rows],
+        }
+
+    def list_expiry_reviews(
+        self, *, account_id: str | None = None, open_only: bool = True,
+    ) -> list[dict]:
+        clauses = ["1 = 1"]
+        params: list = []
+        if open_only:
+            clauses.append("review.status = 'OPEN_REVIEW'")
+        if account_id:
+            clauses.append("review.account_id = %s")
+            params.append(account_id)
+        query = """
+            SELECT review.review_id, review.position_id, review.account_id,
+                   review.contract_id, review.expiry_date, review.status,
+                   review.reason, review.created_at, review.resolved_at,
+                   review.resolved_by, review.resolution_note,
+                   position.status AS position_status
+            FROM paper_position_expiry_reviews AS review
+            JOIN paper_positions AS position
+              ON position.position_id = review.position_id
+            WHERE """ + " AND ".join(clauses) + """
+            ORDER BY review.created_at DESC, review.review_id DESC
+        """
+        with psycopg.connect(self.database_url, row_factory=dict_row) as connection:
+            return [dict(row) for row in connection.execute(query, params).fetchall()]
+
     def create_account(self, request: PaperAccountCreate) -> dict:
         with psycopg.connect(self.database_url, row_factory=dict_row) as connection:
             row = connection.execute(
