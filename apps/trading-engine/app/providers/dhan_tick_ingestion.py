@@ -4,7 +4,6 @@ This service consumes already-received binary packets. It does not create a
 websocket, authenticate, subscribe, persist ticks, or place orders.
 """
 from datetime import datetime
-from typing import Iterable
 from threading import RLock
 
 from app.contracts.market_tick import MarketTick
