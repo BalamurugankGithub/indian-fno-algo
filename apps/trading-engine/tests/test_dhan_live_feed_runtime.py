@@ -1,5 +1,6 @@
 from datetime import datetime, timezone
 from unittest.mock import Mock
+from types import SimpleNamespace
 
 from app.contracts.market_tick import MarketTick
 from app.providers.dhan import DhanSettings
@@ -20,6 +21,8 @@ class FakeFeed:
     def __init__(self, context, instruments, *, version, on_connect, on_message, on_close, on_error):
         self.context = context
         self.instruments = instruments
+        self.subscribed = []
+        self.unsubscribed = []
         self.version = version
         self.on_connect = on_connect
         self.on_message = on_message
@@ -34,6 +37,12 @@ class FakeFeed:
     def emit(self, packet):
         self.on_message(self, packet)
 
+    def subscribe_symbols(self, instruments):
+        self.subscribed.extend(instruments)
+
+    def unsubscribe_symbols(self, instruments):
+        self.unsubscribed.extend(instruments)
+
     def close_connection(self):
         self.on_close(self)
 
@@ -44,8 +53,11 @@ class FakeTickService:
     def refresh_verified_mappings(self, instrument_ids):
         self.instrument_ids = instrument_ids
 
-    def subscription_instruments(self, *, request_code):
+    def subscription_instruments(self, *, request_code, instrument_ids=None):
         self.request_code = request_code
+        self.selected_ids = instrument_ids
+        if instrument_ids is not None and "NSE:NIFTY:INDEX" not in instrument_ids and not instrument_ids:
+            return []
         return [(2, "12345", request_code)]
 
     def ingest_packet(self, packet, *, observed_at):
@@ -77,7 +89,7 @@ def test_live_feed_runner_starts_only_with_verified_instruments_and_emits_ticks(
     FakeFeed.instances.clear()
     monkeypatch.setattr(
         "app.providers.dhan_live_feed.get_enabled_underlyings",
-        lambda: ["NIFTY"],
+        lambda: [SimpleNamespace(exchange="NSE", symbol="NIFTY")],
     )
     instrument_repository = Mock()
     instrument_repository.get_active_instrument_ids.return_value = {"NSE:NIFTY:INDEX"}
@@ -106,6 +118,16 @@ def test_live_feed_runner_starts_only_with_verified_instruments_and_emits_ticks(
     assert quote.bid_quantity == 120 and quote.ask_quantity == 140
     assert runner.status()["accepted_ticks"] == 1
     assert runner.status()["quote_queue_size"] == 0
+
+    subscribed = runner.set_option_chain_instruments({"NSE:NIFTY:OPT:CALL"})
+    assert subscribed == ["NSE:NIFTY:OPT:CALL"]
+    assert feed.subscribed == [(2, "12345", 21)]
+    assert runner.status()["option_chain_subscriptions"] == 1
+    assert runner.status()["subscribed_instruments"] == 2
+
+    runner.set_option_chain_instruments({"NSE:NIFTY:OPT:PUT"})
+    assert feed.unsubscribed == [(2, "12345", 21)]
+    assert feed.subscribed[-1] == (2, "12345", 21)
 
     runner.stop()
     assert runner.status()["status"] == "STOPPED"
