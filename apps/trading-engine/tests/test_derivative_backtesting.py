@@ -105,3 +105,20 @@ def test_inactive_expired_option_contract_is_valid_for_historical_backtest():
     assert result["contract"]["instrument_id"] == contract.instrument_id
     assert result["strategy"]["quantity"] == 150
     assert result["execution_assumptions"]["expiry"].startswith("no expiry settlement model")
+
+
+@pytest.mark.parametrize(
+    "timestamp, message",
+    [
+        (datetime(2026, 1, 3, 3, 45, tzinfo=timezone.utc), "weekends are not trading days"),
+        (datetime(2026, 1, 1, 3, 40, tzinfo=timezone.utc), "start at or after 09:15"),
+        (datetime(2026, 1, 1, 10, 0, tzinfo=timezone.utc), "finish by 15:30"),
+    ],
+)
+def test_legacy_derivative_backtest_rejects_invalid_market_session(timestamp, message):
+    candles = [
+        candle.model_copy(update={"timestamp": timestamp + timedelta(minutes=5 * index)})
+        for index, candle in enumerate(candles_from_closes([10, 9, 8, 9, 11]))
+    ]
+    with pytest.raises(ValueError, match=message):
+        run_long_option_backtest(candles, option_contract(), request())
