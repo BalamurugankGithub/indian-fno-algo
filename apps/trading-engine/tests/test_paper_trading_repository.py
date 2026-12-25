@@ -620,6 +620,7 @@ def test_quote_entry_requires_account_opt_in_and_fills_at_ask(repository):
 
     setting = repository.set_quote_execution_enabled(ACCOUNT_ID, True)
     assert setting["live_quote_enabled"] is True
+    assert repository.account_summary(ACCOUNT_ID)["live_quote_enabled"] is True
     result = repository.process_quote(
         ACCOUNT_ID, quote_tick(received_at), enabled, observed_at=received_at
     )
@@ -730,3 +731,17 @@ def test_quote_manual_exit_fills_at_bid(repository):
     assert repository.list_positions(ACCOUNT_ID) == []
     closed = repository.list_positions(ACCOUNT_ID, open_only=False)[0]
     assert closed["exit_price"] == Decimal("104.90")
+
+
+
+def test_quote_processor_rejects_stale_receipt_time(repository):
+    enabled = get_enabled_underlyings()
+    repository.set_quote_execution_enabled(ACCOUNT_ID, True)
+    now = datetime(2027, 1, 4, 3, 45, tzinfo=timezone.utc)
+    with pytest.raises(ValueError, match="Quote is stale"):
+        repository.process_quote(
+            ACCOUNT_ID,
+            quote_tick(now - timedelta(seconds=3)),
+            enabled,
+            observed_at=now,
+        )
