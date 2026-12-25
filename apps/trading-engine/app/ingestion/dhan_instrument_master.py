@@ -5,6 +5,7 @@ transport and the fixed official host establish source provenance; they are
 not a cryptographic signature. Results are staged as UNVERIFIED_SOURCE only.
 """
 import csv
+import hashlib
 import io
 from urllib.parse import urlparse
 from urllib.request import Request, urlopen
@@ -30,7 +31,7 @@ class DhanInstrumentMasterError(ValueError):
     """Raised when the official Dhan master cannot be safely consumed."""
 
 
-def fetch_dhan_instrument_master() -> tuple[str, str]:
+def fetch_dhan_instrument_master() -> tuple[str, str, str]:
     """Download Dhan's fixed official CSV URL and return normalized CSV + URL."""
     request = Request(
         DHAN_COMPACT_MASTER_URL,
@@ -130,4 +131,4 @@ def fetch_dhan_instrument_master() -> tuple[str, str]:
 
     if count == 0:
         raise DhanInstrumentMasterError("Dhan master contained no supported instrument rows")
-    return output.getvalue(), DHAN_COMPACT_MASTER_URL
+    return output.getvalue(), DHAN_COMPACT_MASTER_URL, hashlib.sha256(raw).hexdigest()
