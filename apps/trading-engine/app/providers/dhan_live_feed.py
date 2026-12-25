@@ -57,6 +57,7 @@ class DhanMarketFeedRunner:
         self.context_factory = context_factory
         self.tick_service = tick_service or DhanTickIngestionService(self.mapping_repository)
         self._ticks: Queue = Queue(maxsize=queue_size)
+        self._quote_ticks: Queue = Queue(maxsize=queue_size)
         self._lock = RLock()
         self._feed = None
         self._thread: Thread | None = None
@@ -66,6 +67,7 @@ class DhanMarketFeedRunner:
         self._accepted_ticks = 0
         self._rejected_packets = 0
         self._dropped_ticks = 0
+        self._dropped_quote_ticks = 0
         self._subscribed_count = 0
         self._connection_count = 0
         self._reconnect_count = 0
@@ -183,6 +185,17 @@ class DhanMarketFeedRunner:
                 self._rejected_packets += 1
                 self._last_error = str(exc)[:500]
             return
+        # Keep an independent bounded stream for quote-based paper execution.
+        # Candle aggregation consumes the ordinary tick queue and may ignore
+        # an old last-trade timestamp while the received bid/ask is still fresh.
+        if (tick.bid_price is not None and tick.ask_price is not None
+                and tick.bid_quantity is not None and tick.ask_quantity is not None
+                and tick.bid_quantity > 0 and tick.ask_quantity > 0):
+            try:
+                self._quote_ticks.put_nowait(tick)
+            except Full:
+                with self._lock:
+                    self._dropped_quote_ticks += 1
         try:
             self._ticks.put_nowait(tick)
         except Full:
@@ -195,6 +208,13 @@ class DhanMarketFeedRunner:
     def get_tick(self, timeout: float | None = None):
         try:
             return self._ticks.get(timeout=timeout)
+        except Empty:
+            return None
+
+    def get_quote_tick(self, timeout: float | None = None):
+        """Read the independent bounded stream of executable two-sided quotes."""
+        try:
+            return self._quote_ticks.get(timeout=timeout)
         except Empty:
             return None
 
@@ -213,6 +233,8 @@ class DhanMarketFeedRunner:
                 "accepted_ticks": self._accepted_ticks,
                 "rejected_packets": self._rejected_packets,
                 "dropped_ticks": self._dropped_ticks,
+                "quote_queue_size": self._quote_ticks.qsize(),
+                "dropped_quote_ticks": self._dropped_quote_ticks,
                 "last_message_at": self._last_message_at,
                 "last_error": self._last_error,
                 "credentials_exposed": False,
