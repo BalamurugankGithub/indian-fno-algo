@@ -29,7 +29,7 @@ def run_confluence_derivative_backtest(
         raise ValueError(
             "Backtest candles must not extend beyond registered contract expiry; expiry settlement is not simulated"
         )
-    validate_derivative_candle_session(request.strategy.candles, request.strategy.interval)
+    validate_derivative_candle_session(request.strategy.candles, request.strategy.interval, exchange=contract.exchange)
 
     quantity = request.lots * contract.lot_size
     result = run_confluence_backtest(ConfluenceBacktestRequest(
