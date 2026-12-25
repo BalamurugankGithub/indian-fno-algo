@@ -788,3 +788,24 @@ def test_quote_target_waits_until_slipped_bid_can_fill_at_target(repository):
     assert repository.list_positions(ACCOUNT_ID) == []
     closed = repository.list_positions(ACCOUNT_ID, open_only=False)[0]
     assert closed["exit_price"] >= Decimal("120")
+
+
+
+@pytest.mark.parametrize(
+    "received_at",
+    [
+        datetime(2027, 1, 4, 3, 14, 59, tzinfo=timezone.utc),  # 09:14:59 IST
+        datetime(2027, 1, 4, 10, 0, 0, tzinfo=timezone.utc),  # 15:30:00 IST
+        datetime(2027, 1, 9, 4, 0, 0, tzinfo=timezone.utc),   # Saturday
+    ],
+)
+def test_quote_processor_rejects_quotes_outside_regular_nse_session(repository, received_at):
+    enabled = get_enabled_underlyings()
+    repository.set_quote_execution_enabled(ACCOUNT_ID, True)
+    with pytest.raises(ValueError, match="outside the regular NSE trading session"):
+        repository.process_quote(
+            ACCOUNT_ID,
+            quote_tick(received_at),
+            enabled,
+            observed_at=received_at,
+        )
