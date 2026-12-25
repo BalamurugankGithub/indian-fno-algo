@@ -50,6 +50,7 @@ export default function IndexChartWorkspace() {
   const [customStart, setCustomStart] = useState(istDate(new Date(Date.now() - 30 * 86400000)));
   const [customEnd, setCustomEnd] = useState(istDate(new Date()));
   const [goToDate, setGoToDate] = useState("");
+  const [pendingGoToDate, setPendingGoToDate] = useState<string | null>(null);
   const [candles, setCandles] = useState<Candle[]>([]);
   const [hovered, setHovered] = useState<Candle | null>(null);
   const [quoteError, setQuoteError] = useState("");
@@ -252,14 +253,31 @@ export default function IndexChartWorkspace() {
     }
   }, [selectedQuote?.last_price, latest?.close, mode, theme]);
 
+  useEffect(() => {
+    if (!pendingGoToDate || !candles.length || !chartRef.current) return;
+    const from = Math.floor(new Date(pendingGoToDate + "T00:00:00+05:30").getTime() / 1000);
+    const to = from + 86400;
+    try {
+      chartRef.current.timeScale().setVisibleRange({ from: from as any, to: to as any });
+      setPendingGoToDate(null);
+    } catch {
+      setChartError("Dhan returned no candles around the selected historical date.");
+      setPendingGoToDate(null);
+    }
+  }, [candles, pendingGoToDate, theme]);
+
   const onRefresh = async () => { setRefreshing(true); await Promise.all([refreshQuotes(), loadCandles()]); setRefreshing(false); };
   const setLatest = () => chartRef.current?.timeScale().scrollToRealTime();
   const resetView = () => chartRef.current?.timeScale().fitContent();
   const goToSelectedDate = () => {
-    if (!goToDate || !chartRef.current) return;
-    const from = Math.floor(new Date(`${goToDate}T00:00:00+05:30`).getTime() / 1000);
-    const to = from + 86400;
-    try { chartRef.current.timeScale().setVisibleRange({ from: from as any, to: to as any }); } catch { setChartError("The selected date is outside the candles currently loaded."); }
+    if (!goToDate) return;
+    const target = new Date(goToDate + "T00:00:00+05:30");
+    const from = new Date(target); from.setDate(from.getDate() - 7);
+    const to = new Date(target); to.setDate(to.getDate() + 7);
+    setCustomStart(istDate(from));
+    setCustomEnd(istDate(to));
+    setPendingGoToDate(goToDate);
+    setRange("CUSTOM");
   };
   const toggleFullscreen = async () => {
     const node = chartHost.current?.parentElement;
