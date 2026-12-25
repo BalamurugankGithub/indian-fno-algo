@@ -87,7 +87,7 @@ export default function PaperTradingMonitor() {
       });
       setAccountId(id);
       setNewAccountId("");
-      setCreateMessage(`Paper account "${id}" created with ${money(capital)} starting capital.`);
+      setCreateMessage(`Paper account "${id}" is ready with ${money(capital)} starting capital.`);
       await loadAccount(id);
     } catch (err) {
       setCreateError(err instanceof Error ? err.message : "Unable to create paper account.");
