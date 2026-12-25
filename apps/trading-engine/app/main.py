@@ -16,7 +16,7 @@ from app.contracts.market_data_replay import PaperMarketDataReplayRequest
 from app.providers.replay import PostgresCandleReplayProvider
 from app.providers.registry import MarketDataProviderRegistry
 from app.providers.dhan import DhanSettings
-from app.contracts.backtesting import BacktestRequest
+from app.contracts.backtesting import BacktestRequest, ConfluenceBacktestRequest
 from app.contracts.derivative_backtesting import DerivativeBacktestRequest
 from app.contracts.strategy_signals import StrategySignalRequest, ConfluenceStrategyRequest
 from app.contracts.risk import PositionSizingRequest
@@ -29,6 +29,7 @@ from app.contracts.paper_trading import (
 )
 from app.risk.position_sizing import calculate_position_size
 from app.backtesting.engine import run_ema_crossover_backtest
+from app.backtesting.confluence import run_confluence_backtest
 from app.backtesting.derivatives import run_long_option_backtest
 from app.strategies.ema_crossover import generate_ema_crossover_signals
 from app.strategies.confluence import generate_confluence_signals
@@ -784,6 +785,15 @@ def run_backtest(request: BacktestRequest) -> dict:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except psycopg.Error as exc:
         raise HTTPException(status_code=503, detail="Backtest market-data query failed") from exc
+
+
+@app.post("/api/v1/backtests/confluence/run")
+def run_confluence_strategy_backtest(request: ConfluenceBacktestRequest) -> dict:
+    """Run cost-aware next-candle backtest for supplied confluence strategy candles."""
+    try:
+        return run_confluence_backtest(request)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
 @app.post("/api/v1/backtests/derivatives/run")
