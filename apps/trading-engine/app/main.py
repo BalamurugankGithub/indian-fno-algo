@@ -8,6 +8,7 @@ from pydantic import BaseModel, Field
 from decimal import Decimal
 
 import psycopg
+import httpx
 from fastapi import FastAPI, HTTPException, Query, Request
 from starlette.concurrency import run_in_threadpool
 
@@ -18,6 +19,7 @@ from app.providers.replay import PostgresCandleReplayProvider
 from app.providers.registry import MarketDataProviderRegistry
 from app.providers.dhan import DhanSettings
 from app.providers.dhan_live_feed import DhanMarketFeedRunner
+from app.providers.dhan_historical import normalize_chart_payload, aggregate_candles, DHAN_CHARTS_URL
 from app.ingestion.dhan_candle_worker import DhanCandleIngestionWorker
 from app.ingestion.dhan_paper_quote_worker import DhanPaperQuoteWorker
 from app.contracts.backtesting import BacktestRequest, ConfluenceBacktestRequest, ConfluenceWalkForwardRequest
@@ -55,6 +57,7 @@ from app.ingestion.provider_instrument_master import parse_provider_instrument_m
 from app.storage.provider_instrument_master import ProviderInstrumentMasterRepository
 from app.ingestion.dhan_instrument_master import fetch_dhan_instrument_master, DhanInstrumentMasterError, DHAN_COMPACT_MASTER_URL
 from app.storage.postgres_candles import PostgresCandleRepository
+from app.storage.provider_mappings import ProviderInstrumentMappingRepository
 from app.storage.database_inventory import get_database_inventory
 from app.storage.paper_trading import PaperTradingRepository
 from app.universe import get_enabled_underlyings, load_universe
@@ -1079,6 +1082,119 @@ def get_market_data_candles(
         "interval": interval.value,
         "count": len(candles),
         "candles": [candle.model_dump(mode="json") for candle in candles],
+    }
+
+
+@app.get("/api/v1/market-data/history")
+async def get_dhan_index_history(
+    instrument_id: str,
+    interval: CandleInterval,
+    start: datetime,
+    end: datetime,
+) -> dict:
+    """Read genuine Dhan historical index candles using an audited mapping.
+
+    This is a read-only chart endpoint. It never writes candle rows or invents
+    prices. Intraday Dhan requests are bounded to 90 days per request.
+    """
+    enabled_ids = {
+        f"{item.exchange}:{item.symbol}:INDEX" for item in get_enabled_underlyings()
+    }
+    if instrument_id not in enabled_ids:
+        raise HTTPException(status_code=404, detail="Unknown or disabled index instrument")
+    if start.tzinfo is None or start.utcoffset() is None or end.tzinfo is None or end.utcoffset() is None:
+        raise HTTPException(status_code=422, detail="start and end must include timezone offsets")
+    if start >= end:
+        raise HTTPException(status_code=422, detail="start must be earlier than end")
+    settings = DhanSettings.from_env()
+    if not settings.data_api_subscribed or not settings.access_token:
+        raise HTTPException(status_code=503, detail="Dhan Data API subscription and access token are required for historical charts")
+    try:
+        mappings = await run_in_threadpool(
+            ProviderInstrumentMappingRepository().list_for_instrument, instrument_id
+        )
+    except (RuntimeError, psycopg.Error) as exc:
+        raise HTTPException(status_code=503, detail="Verified Dhan index mapping lookup failed") from exc
+    mapping = next((
+        item for item in mappings
+        if item["provider_id"] == "DHAN"
+        and item["exchange_segment"] == "IDX_I"
+        and item["is_active"] is True
+        and item["verified_at"] is not None
+        and str(item["provider_security_id"]).isdigit()
+    ), None)
+    if mapping is None:
+        raise HTTPException(status_code=409, detail="No active, operator-verified Dhan index mapping is available")
+
+    is_daily = interval == CandleInterval.ONE_DAY
+    if not is_daily and end - start > timedelta(days=90):
+        raise HTTPException(status_code=422, detail="Intraday chart requests are limited to 90 days")
+    if is_daily:
+        endpoint = f"{DHAN_CHARTS_URL}/historical"
+        payload = {
+            "securityId": str(mapping["provider_security_id"]),
+            "exchangeSegment": "IDX_I",
+            "instrument": "INDEX",
+            "expiryCode": 0,
+            "oi": False,
+            "fromDate": start.astimezone(ZoneInfo("Asia/Kolkata")).date().isoformat(),
+            "toDate": end.astimezone(ZoneInfo("Asia/Kolkata")).date().isoformat(),
+        }
+        source_interval = "1d"
+    else:
+        source_intervals = {
+            CandleInterval.ONE_MINUTE: "1",
+            CandleInterval.THREE_MINUTES: "1",
+            CandleInterval.FIVE_MINUTES: "5",
+            CandleInterval.FIFTEEN_MINUTES: "15",
+            CandleInterval.THIRTY_MINUTES: "5",
+            CandleInterval.ONE_HOUR: "60",
+        }
+        source_interval = source_intervals[interval]
+        endpoint = f"{DHAN_CHARTS_URL}/intraday"
+        ist = ZoneInfo("Asia/Kolkata")
+        payload = {
+            "securityId": str(mapping["provider_security_id"]),
+            "exchangeSegment": "IDX_I",
+            "instrument": "INDEX",
+            "interval": source_interval,
+            "oi": False,
+            "fromDate": start.astimezone(ist).strftime("%Y-%m-%d %H:%M:%S"),
+            "toDate": end.astimezone(ist).strftime("%Y-%m-%d %H:%M:%S"),
+        }
+    try:
+        async with httpx.AsyncClient(timeout=25.0) as client:
+            response = await client.post(
+                endpoint,
+                headers={"access-token": settings.access_token, "Content-Type": "application/json"},
+                json=payload,
+            )
+        response.raise_for_status()
+        body = response.json()
+        if str(body.get("status", "success")).lower() not in {"success", "true", "200"}:
+            raise ValueError("Dhan historical API returned an unsuccessful status")
+        rows = normalize_chart_payload(
+            body, instrument_id=instrument_id, interval=source_interval
+        )
+        if not is_daily and interval in {CandleInterval.THREE_MINUTES, CandleInterval.THIRTY_MINUTES}:
+            rows = aggregate_candles(rows, interval=interval.value)
+        start_utc, end_utc = start.astimezone(ZoneInfo("UTC")), end.astimezone(ZoneInfo("UTC"))
+        rows = [
+            row for row in rows
+            if start_utc <= datetime.fromisoformat(row["timestamp"]) < end_utc
+        ]
+    except httpx.HTTPError as exc:
+        raise HTTPException(status_code=502, detail=f"Dhan historical data request failed: {type(exc).__name__}") from exc
+    except (ValueError, KeyError, TypeError) as exc:
+        raise HTTPException(status_code=502, detail="Dhan historical data response could not be validated") from exc
+    return {
+        "provider_id": "DHAN",
+        "instrument_id": instrument_id,
+        "interval": interval.value,
+        "count": len(rows),
+        "candles": rows,
+        "source": "DHAN_HISTORICAL_API",
+        "read_only": True,
     }
 
 
