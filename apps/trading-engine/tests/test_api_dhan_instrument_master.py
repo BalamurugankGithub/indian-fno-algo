@@ -54,3 +54,36 @@ def test_dhan_refresh_requires_importer(monkeypatch):
     monkeypatch.setattr("app.main.fetch_dhan_instrument_master", must_not_fetch)
     response = client.post("/api/v1/provider-instrument-masters/dhan/refresh")
     assert response.status_code == 422
+
+
+def test_dhan_refresh_reports_identical_source_without_new_review_import(monkeypatch):
+    def fetch_master():
+        return (
+            "exchange_segment,provider_security_id,trading_symbol,underlying_symbol,"
+            "expiry_date,strike_price,option_type,lot_size,tick_size\\n"
+            "NSE_FNO,12345,NIFTY27JAN27000CE,NIFTY,2027-01-28,27000,CE,65,0.05\\n",
+            "https://images.dhan.co/api-data/api-scrip-master.csv",
+            "b" * 64,
+        )
+
+    def return_existing(self, **kwargs):
+        return {
+            "import_id": UUID("00000000-0000-0000-0000-000000000003"),
+            "provider_id": "DHAN",
+            "source_uri": kwargs["source_uri"],
+            "status": "PENDING_REVIEW",
+            "duplicate": True,
+        }
+
+    monkeypatch.setattr("app.main.fetch_dhan_instrument_master", fetch_master)
+    monkeypatch.setattr(ProviderInstrumentMasterRepository, "save_import", return_existing)
+    response = client.post(
+        "/api/v1/provider-instrument-masters/dhan/refresh",
+        headers={"X-Imported-By": "scheduler"},
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["status"] == "UNCHANGED"
+    assert body["duplicate"] is True
+    assert body["verification_performed"] is False
