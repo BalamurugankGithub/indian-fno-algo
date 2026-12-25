@@ -46,6 +46,13 @@ public class TradingEngineClient {
                 .body(csv));
     }
 
+    public ResponseEntity<String> selectOptionContract(String requestJson) {
+        return execute(client.post()
+                .uri("/api/v1/contracts/select-option")
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(requestJson));
+    }
+
     public ResponseEntity<String> getContracts(
             String underlying, String expiry, String instrumentType, String optionType, String strikePrice) {
         return execute(client.get()
