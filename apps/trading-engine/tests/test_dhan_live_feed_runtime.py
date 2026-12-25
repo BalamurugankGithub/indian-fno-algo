@@ -102,7 +102,7 @@ def test_live_feed_runner_starts_only_with_verified_instruments_and_emits_ticks(
     tick = runner.get_tick(timeout=0.1)
     assert tick.instrument_id == "NSE:NIFTY:INDEX"
     quote = runner.get_quote_tick(timeout=0.1)
-    assert quote.bid_price == 25099.0 if False else quote.bid_price == tick.bid_price
+    assert quote.bid_price == tick.bid_price
     assert quote.bid_quantity == 120 and quote.ask_quantity == 140
     assert runner.status()["accepted_ticks"] == 1
     assert runner.status()["quote_queue_size"] == 0
