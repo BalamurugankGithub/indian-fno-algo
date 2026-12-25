@@ -45,6 +45,10 @@ from app.contracts.indicators import IndicatorCalculationRequest
 from app.indicators.technical import calculate_technical_indicators
 from app.ingestion.csv_candles import parse_candle_csv
 from app.ingestion.contract_master import parse_contract_master_csv
+from app.ingestion.nse_fo_contract_master import (
+    decompress_nse_contract_master, parse_nse_fo_contract_master,
+)
+from app.storage.nse_fo_contract_master import NseFoContractMasterRepository
 from app.ingestion.provider_instrument_master import parse_provider_instrument_master
 from app.storage.provider_instrument_master import ProviderInstrumentMasterRepository
 from app.ingestion.dhan_instrument_master import fetch_dhan_instrument_master, DhanInstrumentMasterError, DHAN_COMPACT_MASTER_URL
@@ -305,6 +309,60 @@ async def import_market_data_csv(request: Request) -> dict:
         "inserted_rows": result["inserted_rows"],
         "skipped_existing_rows": result["skipped_existing_rows"],
         "warnings": [warning.model_dump(mode="json") for warning in report.warnings],
+    }
+
+
+@app.post("/api/v1/nse/fo-contract-masters/import")
+async def stage_nse_fo_contract_master(request: Request) -> dict:
+    """Stage the official compressed NSE F&O contract master without activating it."""
+    content_type = request.headers.get("content-type", "").split(";", 1)[0].strip().lower()
+    if content_type not in {"application/gzip", "application/x-gzip", "application/octet-stream"}:
+        raise HTTPException(status_code=415, detail="Send the original GZIP file with Content-Type: application/gzip")
+    payload = await request.body()
+    try:
+        content = decompress_nse_contract_master(payload).decode("utf-8-sig")
+    except (ValueError, UnicodeDecodeError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    report = parse_nse_fo_contract_master(content)
+    if report.errors or report.rejected_rows:
+        raise HTTPException(status_code=422, detail={
+            "message": "NSE contract master rejected; no rows were staged",
+            "total_rows": report.total_rows,
+            "rejected_rows": report.rejected_rows,
+            "errors": [item.model_dump(mode="json") for item in report.errors[:100]],
+        })
+    if not report.raw_records:
+        raise HTTPException(status_code=422, detail="NSE contract master contains no records")
+    imported_by = request.headers.get("x-imported-by", "").strip()
+    if not imported_by:
+        raise HTTPException(status_code=400, detail="X-Imported-By header is required")
+    source_name = request.headers.get("x-source-file-name", "NSE_FO_contract_master.csv.gz")[:255]
+    try:
+        result = await run_in_threadpool(
+            NseFoContractMasterRepository().save_import,
+            source_file_name=source_name,
+            imported_by=imported_by[:100],
+            report=report,
+        )
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except psycopg.Error as exc:
+        raise HTTPException(status_code=503, detail="NSE contract staging failed; transaction rolled back") from exc
+    return {
+        "status": result["status"],
+        "import_id": str(result["import_id"]),
+        "duplicate_source": result["duplicate_source"],
+        "source_sha256": report.source_sha256,
+        "total_rows": report.total_rows,
+        "staged_rows": result.get("staged_rows", result["total_rows"]),
+        "supported_rows": report.supported_rows,
+        "unsupported_underlying_rows": report.unsupported_underlying_rows,
+        "rejected_rows": report.rejected_rows,
+        "canonical_contracts_created": 0,
+        "provider_mappings_created": 0,
+        "tick_size_verified": False,
     }
 
 
