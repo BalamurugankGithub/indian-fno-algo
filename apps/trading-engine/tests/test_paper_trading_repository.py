@@ -861,3 +861,12 @@ def test_daily_paper_candle_is_not_rejected_by_intraday_clock_guard(repository):
     })
     result = repository.process_candle(ACCOUNT_ID, daily, get_enabled_underlyings())
     assert result["filled_order_ids"] == []
+
+
+def test_daily_paper_candle_still_rejects_weekends(repository):
+    daily_weekend = candle(0).model_copy(update={
+        "interval": CandleInterval.ONE_DAY,
+        "timestamp": datetime(2027, 1, 3, 0, 0, tzinfo=timezone.utc),
+    })
+    with pytest.raises(ValueError, match="weekends are not trading days"):
+        repository.process_candle(ACCOUNT_ID, daily_weekend, get_enabled_underlyings())
