@@ -152,7 +152,7 @@ export default function PaperTradingMonitor() {
     <section className="panel paper-panel">
       <div className="panel-heading paper-heading">
         <div><span className="eyebrow">SIMULATED ACCOUNT LEDGER</span><h2>Paper trading monitor</h2></div>
-        <span className="muted tiny">Read-only · paper account only</span>
+        <span className="muted tiny">Paper-only controls · no broker orders</span>
       </div>
       <div className="paper-account-controls">
         <label htmlFor="paper-account-id">Paper account ID</label>
