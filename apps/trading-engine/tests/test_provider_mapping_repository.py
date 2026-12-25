@@ -130,3 +130,15 @@ def test_list_verified_mappings_returns_only_active_numeric_dhan_tokens(reposito
     assert repository.list_verified_mappings("DHAN") == {
         (2, 67890): INSTRUMENT_ID,
     }
+
+
+def test_expired_canonical_instrument_cannot_resolve_verified_mapping(repository):
+    _insert_verified_mapping("DHAN", "expired-token")
+    with psycopg.connect(DATABASE_URL) as connection:
+        connection.execute(
+            "UPDATE instruments SET is_active = FALSE WHERE instrument_id = %s",
+            (INSTRUMENT_ID,),
+        )
+
+    assert repository.resolve_instrument_id("DHAN", "NSE_FNO", "expired-token") is None
+    assert repository.list_verified_mappings("DHAN") == {}
