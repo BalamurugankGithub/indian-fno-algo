@@ -40,7 +40,7 @@ type WalkForwardResponse = {
     fold: number; training_start: string; training_end: string;
     validation_start: string; validation_end: string;
     selected_parameters: { fast_period: number; slow_period: number; entry_rsi_min: string; entry_rsi_max: string; exit_rsi_below: string; stop_atr_multiple: string; target_atr_multiple: string };
-    training_metrics: { net_pnl: string; max_drawdown: string; trade_count: number };
+    training_metrics: { net_pnl: string; max_drawdown: string; trade_count: number; selection_score: string };
     validation_metrics: { net_pnl: string; max_drawdown: string; trade_count: number };
     validation_trade_count: number;
   }>;
@@ -329,7 +329,7 @@ export default function ConfluenceStrategyWorkbench() {
       </div>}
       {walkForward && <div className="backtest-results walk-forward-results">
         <h3>Out-of-sample walk-forward results</h3>
-        <p className="muted small">Compared {walkForward.methodology.parameter_set_count} distinct parameter sets in each training window. The best candidate is selected on training data only, then frozen for the next validation window.</p>
+        <p className="muted small">Compared {walkForward.methodology.parameter_set_count} distinct parameter sets in each training window. Selection maximizes training net P&amp;L minus starting capital × fractional maximum drawdown. Ties prefer higher net P&amp;L, lower drawdown, then more trades. Validation data is never used to choose parameters.</p>
         <div className="explorer-stats result-stats">
           <div><span className="eyebrow">VALIDATION NET P&amp;L</span><strong className={Number(walkForward.out_of_sample_summary.net_pnl) >= 0 ? "up" : "down"}>₹{display(walkForward.out_of_sample_summary.net_pnl)}</strong></div>
           <div><span className="eyebrow">FOLDS</span><strong>{walkForward.fold_count}</strong></div>
@@ -342,16 +342,16 @@ export default function ConfluenceStrategyWorkbench() {
           <div><span className="eyebrow">MAX FOLD DRAWDOWN</span><strong>{display(Number(walkForward.out_of_sample_summary.max_fold_drawdown) * 100)}%</strong></div>
         </div>
         <div className="table-scroll"><table className="data-table">
-          <thead><tr><th>Fold</th><th>Training end</th><th>Validation range</th><th>Selected configuration</th><th>Training P&amp;L</th><th>Validation P&amp;L</th><th>Validation trades</th></tr></thead>
+          <thead><tr><th>Fold</th><th>Training end</th><th>Validation range</th><th>Selected configuration</th><th>Training P&amp;L</th><th>Training risk-adjusted score</th><th>Validation P&amp;L</th><th>Validation trades</th></tr></thead>
           <tbody>{walkForward.folds.map(fold => <tr key={fold.fold}>
             <td>{fold.fold}</td><td>{new Date(fold.training_end).toLocaleString("en-IN")}</td>
             <td>{new Date(fold.validation_start).toLocaleDateString("en-IN")} – {new Date(fold.validation_end).toLocaleDateString("en-IN")}</td>
             <td>EMA {fold.selected_parameters.fast_period}/{fold.selected_parameters.slow_period}<br />RSI {display(fold.selected_parameters.entry_rsi_min)}–{display(fold.selected_parameters.entry_rsi_max)} / exit {display(fold.selected_parameters.exit_rsi_below)}<br />ATR {display(fold.selected_parameters.stop_atr_multiple)}× / {display(fold.selected_parameters.target_atr_multiple)}×</td>
-            <td>{display(fold.training_metrics.net_pnl)}</td><td className={Number(fold.validation_metrics.net_pnl) >= 0 ? "up" : "down"}>{display(fold.validation_metrics.net_pnl)}</td>
+            <td>{display(fold.training_metrics.net_pnl)}</td><td>{display(fold.training_metrics.selection_score)}</td><td className={Number(fold.validation_metrics.net_pnl) >= 0 ? "up" : "down"}>{display(fold.validation_metrics.net_pnl)}</td>
             <td>{fold.validation_trade_count}</td>
           </tr>)}</tbody>
         </table></div>
-        <p className="muted footnote">Each fold resets capital. The displayed result is the sum of non-overlapping validation folds; it is not a compounded portfolio curve. Parameter selection uses training data only.</p>
+        <p className="muted footnote">Each fold resets capital. The displayed result is the sum of non-overlapping validation folds; it is not a compounded portfolio curve. Risk-adjusted selection uses training data only; validation results remain held out.</p>
       </div>}
       <p className="paper-safety"><strong>Safety:</strong> Underlying candles are not option prices. This workbench does not select an option contract or submit orders. Use the canonical option selector and lot-sized derivative backtest for contract-specific research.</p>
     </section>
