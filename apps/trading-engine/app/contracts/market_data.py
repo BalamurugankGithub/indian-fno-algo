@@ -35,6 +35,8 @@ class CandleInterval(str, Enum):
     THIRTY_MINUTES = "30m"
     ONE_HOUR = "1h"
     ONE_DAY = "1d"
+    ONE_WEEK = "1w"
+    ONE_MONTH = "1M"
 
 
 class DataSource(str, Enum):

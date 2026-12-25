@@ -425,3 +425,56 @@ body{background:#080f1a}
 
 .chart-zoom-group .chart-chip{min-width:32px;padding-inline:10px}
 .chart-zoom-group .chart-chip:disabled{opacity:.35;cursor:not-allowed}
+
+/* TradingView-style historical index chart */
+.index-terminal-workspace{display:flex;flex-direction:column;gap:18px;min-width:0}
+.index-workspace-heading,.index-chart-heading{display:flex;justify-content:space-between;align-items:flex-start;gap:16px}
+.index-workspace-heading h2,.index-chart-heading h2{margin:7px 0}
+.index-feed-meta{display:flex;align-items:center;gap:12px}
+.index-quote-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.index-quote-card{display:flex;flex-direction:column;gap:9px;text-align:left;color:inherit;cursor:pointer;min-width:0;transition:border-color .15s,transform .15s}
+.index-quote-card:hover{border-color:#5687bd;transform:translateY(-1px)}
+.index-quote-card.selected{border-color:#5c9fe7;box-shadow:inset 0 0 0 1px rgba(92,159,231,.3)}
+.index-quote-top{display:flex;justify-content:space-between;gap:10px}
+.index-quote-top strong{display:block;margin-top:5px;font-size:1rem}
+.index-quote-price{font-size:1.65rem;font-weight:750;letter-spacing:-.035em}
+.index-quote-footer{font-size:.7rem;color:#9aabc2}
+.index-chart-panel{padding:20px;min-width:0}
+.index-chart-price-row{display:flex;align-items:baseline;gap:12px;margin-top:8px}
+.index-chart-price-row strong{font-size:1.4rem;font-variant-numeric:tabular-nums}
+.chart-instrument{font-size:.65rem;color:#8295b1;font-weight:500;margin-left:8px}
+.index-chart-toolbar{display:flex;flex-wrap:wrap;align-items:flex-end;gap:14px;padding:13px 0;border-top:1px solid #263a55;margin-top:14px}
+.chart-control-group{display:flex;align-items:center;gap:5px;flex-wrap:wrap;min-width:0}
+.chart-control-group>span{font-size:.62rem;font-weight:750;letter-spacing:.1em;color:#8195b1;margin-right:4px}
+.chart-chip{border:1px solid transparent;border-radius:6px;background:transparent;color:#a9bad0;padding:7px 9px;font-size:.72rem;font-weight:650;cursor:pointer;white-space:nowrap}
+.chart-chip:hover{background:#1b304a;color:#fff}
+.chart-chip.active{background:#24466b;border-color:#3b6b9e;color:#fff}
+.chart-control-group label{display:flex;align-items:center;gap:7px;color:#9aabc2;font-size:.7rem}
+.chart-control-group input{min-width:0;border:1px solid #344b68;background:#0b192b;color:#e7edf7;border-radius:6px;padding:7px 8px;font:inherit;color-scheme:dark}
+.chart-hover-readout{display:flex;align-items:center;gap:14px;flex-wrap:wrap;padding:10px 12px;border:1px solid #263a55;border-radius:8px;background:#0c1929;font-size:.72rem;color:#9aabc2}
+.chart-hover-readout strong{color:#e7edf7}
+.chart-hover-readout b{color:#e7edf7;font-variant-numeric:tabular-nums}
+.index-chart-canvas{height:460px;width:100%;min-width:0;position:relative;overflow:hidden;background:#0b1421}
+.index-chart-canvas.light{background:#fff}
+.index-chart-canvas:fullscreen{height:100vh;background:#0b1421;padding:18px}
+.chart-error{margin:12px 0;padding:12px 14px;border:1px solid #8a5c39;border-radius:8px;background:rgba(122,76,37,.16);color:#f0d6ae;font-size:.8rem;white-space:pre-wrap;overflow-wrap:anywhere}
+.chart-message{padding:10px 0;color:#8db6e4;font-size:.78rem}
+.range-toolbar{justify-content:space-between}
+.custom-date-controls{margin-left:auto}
+.chart-navigation-footer{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;border-top:1px solid #263a55;padding-top:12px;margin-top:4px;color:#8295b1;font-size:.7rem}
+.chart-navigation-footer .chart-control-group{margin-right:auto}
+.index-candle-table{padding:18px;min-width:0}
+.index-candle-table .panel-heading{display:flex;justify-content:space-between;align-items:flex-end}
+.index-candle-table .data-table{min-width:650px}
+.feed-state,.quote-state{display:inline-flex;align-items:center;gap:6px;font-size:.64rem;font-weight:750;letter-spacing:.06em;color:#e3bd78;white-space:nowrap}
+.feed-state i,.quote-state i{width:7px;height:7px;border-radius:50%;background:#c58c3e;display:inline-block}
+.feed-state.connected,.quote-state.live{color:#62d6a8}
+.feed-state.connected i,.quote-state.live i{background:#42c995;box-shadow:0 0 9px rgba(66,201,149,.45)}
+.live-change{font-size:.8rem;font-weight:650}
+@media(max-width:900px){.index-chart-toolbar{align-items:flex-start}.range-toolbar{display:block}.range-toolbar>.chart-control-group{margin-bottom:10px}.custom-date-controls{margin-left:0}.chart-navigation-footer{align-items:flex-start;flex-direction:column}.chart-navigation-footer .chart-control-group{margin:0}}
+@media(max-width:620px){.index-workspace-heading,.index-chart-heading{flex-direction:column}.index-feed-meta{width:100%;justify-content:space-between}.index-quote-grid{grid-template-columns:1fr}.index-chart-panel{padding:12px}.index-chart-canvas{height:360px}.chart-hover-readout{gap:8px;font-size:.65rem}.chart-control-group{gap:3px}.chart-chip{padding:6px 7px;font-size:.66rem}.index-candle-table{padding:12px}}
+
+.index-chart-panel:fullscreen{height:100vh;overflow:auto;border-radius:0;background:#0b1421}
+.index-chart-panel:fullscreen .index-chart-canvas{height:calc(100vh - 245px);min-height:320px}
+.index-chart-panel:fullscreen .index-chart-heading{padding-top:8px}
+@media(max-width:620px){.index-chart-panel:fullscreen .index-chart-canvas{height:calc(100vh - 300px)}}

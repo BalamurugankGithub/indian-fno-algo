@@ -1,14 +1,19 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  createChart, CandlestickSeries, LineSeries, BarSeries, ColorType, CrosshairMode,
+} from "lightweight-charts";
 
 type Quote = { timestamp: string; received_at?: string | null; last_price: string; open?: string | null; high?: string | null; low?: string | null; close?: string | null; cumulative_volume?: number | null };
 type IndexQuote = { instrument_id: string; symbol: string; display_name: string; exchange: string; quote: Quote | null };
 type QuoteResponse = { provider_id: string; feed_status: string; accepted_ticks: number; connection_count: number; last_message_at?: string | null; quotes: IndexQuote[] };
 type Candle = { instrument_id: string; interval: string; timestamp: string; open: string; high: string; low: string; close: string; volume: number; source: string };
-type CandleResponse = { instrument_id: string; interval: string; count: number; candles: Candle[] };
-type ChartMode = "candles" | "line";
-const intervals = ["1m", "3m", "5m", "15m", "30m", "1h", "1d"] as const;
-const rangeDays: Record<string, number> = { "1m": 1, "3m": 2, "5m": 5, "15m": 10, "30m": 20, "1h": 45, "1d": 365 };
+type CandleResponse = { instrument_id: string; interval: string; count: number; candles: Candle[]; source_interval?: string; request_batches?: number; available_history_start?: string; available_history_end?: string; documented_retention_start?: string; timezone?: string };
+type ChartMode = "candles" | "line" | "bars";
+type RangeKey = "1D" | "1W" | "1M" | "3M" | "6M" | "1Y" | "3Y" | "5Y" | "ALL" | "CUSTOM";
+const intervals = ["1m", "3m", "5m", "15m", "30m", "1h", "1d", "1w", "1M"] as const;
+const ranges: RangeKey[] = ["1D", "1W", "1M", "3M", "6M", "1Y", "3Y", "5Y", "ALL", "CUSTOM"];
 const fmt = (value: string | number | null | undefined, digits = 2) => value === null || value === undefined || value === "" || !Number.isFinite(Number(value)) ? "—" : Number(value).toLocaleString("en-IN", { minimumFractionDigits: digits, maximumFractionDigits: digits });
+const istDate = (date: Date) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit" }).format(date);
 const ageMs = (q: Quote | null) => q ? Math.max(0, Date.now() - new Date(q.received_at || q.timestamp).getTime()) : null;
 
 async function getJson<T>(url: string): Promise<T> {
@@ -16,43 +21,32 @@ async function getJson<T>(url: string): Promise<T> {
   const body = await response.text();
   if (!response.ok) {
     let detail = body || `HTTP ${response.status}`;
-    try { const parsed = JSON.parse(body); detail = typeof parsed.detail === "string" ? parsed.detail : JSON.stringify(parsed.detail ?? parsed); } catch { /* keep response text */ }
+    try {
+      const parsed = JSON.parse(body);
+      detail = typeof parsed.detail === "string" ? parsed.detail : (parsed.detail?.message ? parsed.detail.message + (parsed.detail.available_from ? " Available from " + parsed.detail.available_from + " to " + parsed.detail.available_to + "." : "") : JSON.stringify(parsed.detail ?? parsed));
+    } catch { /* retain response text */ }
     throw new Error(detail);
   }
   return JSON.parse(body) as T;
 }
 
-function localRange(days: number) {
-  const end = new Date();
-  const start = new Date(end.getTime() - days * 86400000);
-  return { start: start.toISOString(), end: end.toISOString() };
+function rangeStart(range: RangeKey, interval: string, today: Date): string {
+  if (range === "ALL") { if (interval === "1d" || interval === "1w" || interval === "1M") return "1990-07-03"; const d = new Date(today); d.setFullYear(d.getFullYear() - 5); return istDate(d); }
+  const d = new Date(today);
+  if (range === "1W" || range === "1D") d.setDate(d.getDate() - 7);
+  else {
+    const months: Record<string, number> = { "1M": 1, "3M": 3, "6M": 6, "1Y": 12, "3Y": 36, "5Y": 60 };
+    const amount = months[range] ?? 1;
+    const day = d.getDate();
+    d.setDate(1);
+    d.setMonth(d.getMonth() - amount);
+    const lastDay = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
+    d.setDate(Math.min(day, lastDay));
+  }
+  return istDate(d);
 }
-
-function PriceChart({ candles, mode, zoom }: { candles: Candle[]; mode: ChartMode; zoom: number }) {
-  const width = Math.max(900, candles.length * (mode === "candles" ? 12 : 4) * zoom);
-  const height = 340;
-  const left = 12, right = width - 12, top = 18, bottom = 278;
-  const values = candles.flatMap(c => [Number(c.high), Number(c.low)]).filter(Number.isFinite);
-  const min = Math.min(...values), max = Math.max(...values);
-  const pad = Math.max((max - min) * 0.08, max * 0.0005, 0.05);
-  const lo = min - pad, hi = max + pad;
-  const y = (v: number) => bottom - ((v - lo) / (hi - lo)) * (bottom - top);
-  const slot = (right - left) / Math.max(candles.length, 1);
-  const candleWidth = Math.max(3, Math.min(9, slot * 0.62));
-  const path = candles.map((c, i) => `${i ? "L" : "M"} ${left + slot * (i + .5)} ${y(Number(c.close))}`).join(" ");
-  const ticks = [0, 1, 2, 3, 4].map(i => hi - (hi - lo) * i / 4);
-  const labelEvery = Math.max(1, Math.ceil(candles.length / 7));
-  return <div className="index-chart-scroll"><svg className="index-price-svg" viewBox={`0 0 ${width} ${height}`} role="img" aria-label={mode === "candles" ? "OHLC candlestick price chart" : "Closing price line chart"}>
-    {ticks.map((v, i) => <g key={i}><line x1={left} x2={right} y1={y(v)} y2={y(v)} stroke="#263b55" strokeDasharray="3 5" /><text x={right - 3} y={y(v) - 5} fill="#8298b6" fontSize="11" textAnchor="end">{fmt(v)}</text></g>)}
-    {mode === "line" ? <path d={path} fill="none" stroke="#65b7ff" strokeWidth="2.2" strokeLinejoin="round" strokeLinecap="round" /> : candles.map((c, i) => {
-      const x = left + slot * (i + .5), o = Number(c.open), h = Number(c.high), l = Number(c.low), close = Number(c.close), up = close >= o;
-      const color = up ? "#39c99a" : "#ff737d";
-      const bodyY = Math.min(y(o), y(close)), bodyH = Math.max(1.5, Math.abs(y(o) - y(close)));
-      return <g key={c.timestamp}><title>{new Date(c.timestamp).toLocaleString("en-IN")} · O {fmt(o)} H {fmt(h)} L {fmt(l)} C {fmt(close)} · Vol {fmt(c.volume, 0)}</title><line x1={x} x2={x} y1={y(h)} y2={y(l)} stroke={color} strokeWidth="1.3" /><rect x={x - candleWidth / 2} y={bodyY} width={candleWidth} height={bodyH} fill={color} stroke={color} /></g>;
-    })}
-    {candles.map((c, i) => i % labelEvery === 0 ? <text key={c.timestamp} x={left + slot * (i + .5)} y="302" fill="#8298b6" fontSize="10" textAnchor="middle">{new Date(c.timestamp).toLocaleDateString("en-IN", { day: "2-digit", month: "short" })} {new Date(c.timestamp).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" })}</text> : null)}
-    <text x={left} y="330" fill="#6f86a5" fontSize="10">{candles.length} bars · Hover candles for OHLCV</text>
-  </svg></div>;
+function toIsoIst(date: string, end = false) {
+  return new Date(`${date}T${end ? "23:59:59" : "00:00:00"}+05:30`).toISOString();
 }
 
 export default function IndexChartWorkspace() {
@@ -60,23 +54,45 @@ export default function IndexChartWorkspace() {
   const [selectedId, setSelectedId] = useState("NSE:NIFTY:INDEX");
   const [interval, setInterval] = useState<(typeof intervals)[number]>("5m");
   const [mode, setMode] = useState<ChartMode>("candles");
-  const [zoom, setZoom] = useState(1);
-  const [range, setRange] = useState("5d");
+  const [range, setRange] = useState<RangeKey>("1W");
+  const [customStart, setCustomStart] = useState(istDate(new Date(Date.now() - 30 * 86400000)));
+  const [customEnd, setCustomEnd] = useState(istDate(new Date()));
+  const [goToDate, setGoToDate] = useState("");
+  const [pendingGoToDate, setPendingGoToDate] = useState<string | null>(null);
   const [candles, setCandles] = useState<Candle[]>([]);
+  const [hovered, setHovered] = useState<Candle | null>(null);
   const [quoteError, setQuoteError] = useState("");
   const [chartError, setChartError] = useState("");
   const [chartLoading, setChartLoading] = useState(false);
   const [chartUpdated, setChartUpdated] = useState<Date | null>(null);
+  const [coverage, setCoverage] = useState("");
+  const [loadingOlder, setLoadingOlder] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
+  const [theme, setTheme] = useState<"dark" | "light">("dark");
+  const chartHost = useRef<HTMLDivElement | null>(null);
+  const chartRef = useRef<any>(null);
+  const seriesRef = useRef<any>(null);
+  const lastPriceLineRef = useRef<any>(null);
+  const loadingOlderRef = useRef(false);
+  const olderExhaustedRef = useRef(false);
+  const chartRequestRef = useRef(0);
+  const shouldFitContentRef = useRef(true);
+  const candleByTime = useMemo(() => new Map(candles.map(c => [Math.floor(new Date(c.timestamp).getTime() / 1000), c])), [candles]);
 
   const selected = quotes?.quotes.find(q => q.instrument_id === selectedId) ?? quotes?.quotes[0] ?? null;
   const instrumentId = selected?.instrument_id ?? selectedId;
   const selectedQuote = selected?.quote ?? null;
-  const age = ageMs(selectedQuote);
-  const live = quotes?.feed_status === "CONNECTED" && age !== null && age <= 5000;
+  const quoteAge = ageMs(selectedQuote);
+  const live = quotes?.feed_status === "CONNECTED" && quoteAge !== null && quoteAge <= 5000;
   const latest = candles[candles.length - 1] ?? null;
-  const change = selectedQuote?.close && Number(selectedQuote.close) > 0 ? Number(selectedQuote.last_price) - Number(selectedQuote.close) : null;
-  const changePct = change !== null ? change / Number(selectedQuote?.close) * 100 : null;
+  const activeBar = hovered ?? latest;
+  const previousBar = activeBar ? candles.find(c => new Date(c.timestamp).getTime() < new Date(activeBar.timestamp).getTime()) : null;
+  const barChange = activeBar && previousBar ? Number(activeBar.close) - Number(previousBar.close) : null;
+  const barChangePct = barChange !== null && previousBar && Number(previousBar.close) !== 0 ? barChange / Number(previousBar.close) * 100 : null;
+  const liveChange = selectedQuote?.close && Number(selectedQuote.close) > 0 ? Number(selectedQuote.last_price) - Number(selectedQuote.close) : null;
+  const headlinePrice = hovered ? hovered.close : selectedQuote?.last_price ?? latest?.close;
+  const headlineChange = hovered ? barChange : liveChange ?? barChange;
+  const headlineChangePct = hovered ? barChangePct : liveChange !== null && selectedQuote?.close ? liveChange / Number(selectedQuote.close) * 100 : barChangePct;
 
   const refreshQuotes = useCallback(async () => {
     try { setQuotes(await getJson<QuoteResponse>("/api/v1/market-data/quotes")); setQuoteError(""); }
@@ -85,56 +101,269 @@ export default function IndexChartWorkspace() {
 
   const loadCandles = useCallback(async () => {
     if (!instrumentId) return;
-    setChartLoading(true); setChartError("");
+    if (range === "CUSTOM" && (!customStart || !customEnd || customStart > customEnd)) {
+      setChartError("Choose a valid custom start and end date."); return;
+    }
+    const requestId = ++chartRequestRef.current;
+    setChartLoading(true); setChartError(""); setHovered(null); setCoverage(""); shouldFitContentRef.current = true; olderExhaustedRef.current = false; setCandles([]);
     try {
-      const days = range === "1d" ? 1 : range === "2d" ? 2 : range === "5d" ? 5 : range === "1mo" ? 30 : range === "3mo" ? 90 : rangeDays[interval];
-      const { start, end } = localRange(days);
-      const params = new URLSearchParams({ instrument_id: instrumentId, interval, start, end, limit: "5000" });
+      const today = new Date();
+      let from = range === "CUSTOM" ? customStart : rangeStart(range, interval, today);
+      const to = range === "CUSTOM" ? customEnd : istDate(today);
+      if (range === "1D") from = istDate(new Date(today.getTime() - 7 * 86400000));
+      const todayIstDate = istDate(today);
+      const [todayYear, todayMonth, todayDay] = todayIstDate.split("-").map(Number);
+      if (interval === "1w" && (range === "1D" || range === "1W")) {
+        const utcDay = new Date(Date.UTC(todayYear, todayMonth - 1, todayDay));
+        const monday = new Date(Date.UTC(todayYear, todayMonth - 1, todayDay - ((utcDay.getUTCDay() + 6) % 7)));
+        from = monday.toISOString().slice(0, 10);
+      }
+      if (interval === "1M" && ["1D", "1W"].includes(range)) {
+        from = todayYear + "-" + String(todayMonth).padStart(2, "0") + "-01";
+      }
+      const params = new URLSearchParams({
+        instrument_id: instrumentId, interval,
+        start: toIsoIst(from), end: toIsoIst(to, true),
+      });
       const result = await getJson<CandleResponse>(`/api/v1/market-data/history?${params.toString()}`);
-      setCandles(result.candles);
+      if (requestId !== chartRequestRef.current) return;
+      let next = result.candles;
+      if (range === "1D" && interval !== "1w" && interval !== "1M" && next.length) {
+        const lastDate = istDate(new Date(next[next.length - 1].timestamp));
+        next = next.filter(c => istDate(new Date(c.timestamp)) === lastDate);
+      }
+      setCandles(next);
+      const coverageStart = result.available_history_start ? new Date(result.available_history_start).toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata" }) : "";
+      const coverageEnd = result.available_history_end ? new Date(result.available_history_end).toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata" }) : "";
+      setCoverage(coverageStart && coverageEnd ? coverageStart + " – " + coverageEnd + " · " + result.request_batches + " batches" : "");
       setChartUpdated(new Date());
-      if (!result.candles.length) setChartError("Dhan returned no historical candles for this selection. Check the selected timeframe, verified index mapping and Dhan Data API access. No sample prices are shown.");
-    } catch (e) { setCandles([]); setChartError(e instanceof Error ? e.message : "Unable to load candles"); }
-    finally { setChartLoading(false); }
-  }, [instrumentId, interval, range]);
+      if (!next.length) setChartError("Dhan returned no historical candles for this selection. The API may not retain this interval/date range for your account. No substitute timeframe or sample prices are displayed.");
+    } catch (e) {
+      if (requestId !== chartRequestRef.current) return;
+      setCandles([]); setCoverage("");
+      setChartError(e instanceof Error ? e.message : "Unable to load Dhan historical candles");
+    } finally {
+      if (requestId === chartRequestRef.current) setChartLoading(false);
+    }
+  }, [instrumentId, interval, range, customStart, customEnd]);
 
-  useEffect(() => { void refreshQuotes(); const timer = window.setInterval(() => void refreshQuotes(), 2000); return () => window.clearInterval(timer); }, [refreshQuotes]);
+  useEffect(() => {
+    void refreshQuotes();
+    const timer = window.setInterval(() => void refreshQuotes(), 2000);
+    return () => window.clearInterval(timer);
+  }, [refreshQuotes]);
   useEffect(() => { void loadCandles(); }, [loadCandles]);
 
-  const changeInstrument = (id: string) => { setSelectedId(id); setCandles([]); };
+  useEffect(() => {
+    if (!chartHost.current) return;
+    const isLight = theme === "light";
+    const chart = createChart(chartHost.current, {
+      width: chartHost.current.clientWidth || 900, height: 460,
+      layout: { background: { type: ColorType.Solid, color: isLight ? "#ffffff" : "#0b1421" }, textColor: isLight ? "#344054" : "#9aabc2", fontFamily: "Inter, system-ui, sans-serif" },
+      grid: { vertLines: { color: isLight ? "#edf0f4" : "#1d2a3a" }, horzLines: { color: isLight ? "#edf0f4" : "#1d2a3a" } },
+      rightPriceScale: { borderColor: isLight ? "#d9e0e8" : "#2b3a4d", scaleMargins: { top: 0.12, bottom: 0.12 } },
+      timeScale: { borderColor: isLight ? "#d9e0e8" : "#2b3a4d", timeVisible: true, secondsVisible: false, rightOffset: 8, barSpacing: 9, minBarSpacing: 2, tickMarkFormatter: (time: any) => new Date(Number(time) * 1000).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" }) },
+      localization: { locale: "en-IN", timeFormatter: (time: any) => new Date(Number(time) * 1000).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", dateStyle: "medium", timeStyle: "medium" }) },
+      crosshair: { mode: CrosshairMode.Normal, vertLine: { color: isLight ? "#667085" : "#8ca0b8", width: 1, style: 2, labelBackgroundColor: isLight ? "#344054" : "#30445d" }, horzLine: { color: isLight ? "#667085" : "#8ca0b8", width: 1, style: 2, labelBackgroundColor: isLight ? "#344054" : "#30445d" } },
+      handleScroll: { mouseWheel: true, pressedMouseMove: true, horzTouchDrag: true, vertTouchDrag: false },
+      handleScale: { axisPressedMouseMove: true, mouseWheel: true, pinch: true },
+    });
+    chartRef.current = chart;
+    const observer = new ResizeObserver(entries => {
+      const width = entries[0]?.contentRect.width;
+      if (width && chartRef.current) chartRef.current.applyOptions({ width });
+    });
+    observer.observe(chartHost.current);
+    return () => { observer.disconnect(); chart.remove(); chartRef.current = null; seriesRef.current = null; };
+  }, [theme]);
+
+  useEffect(() => {
+    const chart = chartRef.current;
+    if (!chart) return;
+    if (seriesRef.current) { chart.removeSeries(seriesRef.current); seriesRef.current = null; }
+    const common = { priceLineVisible: true, lastValueVisible: true, priceFormat: { type: "price", precision: 2, minMove: 0.05 } };
+    if (mode === "candles") {
+      seriesRef.current = chart.addSeries(CandlestickSeries, { ...common, upColor: "#26a69a", downColor: "#ef5350", borderUpColor: "#26a69a", borderDownColor: "#ef5350", wickUpColor: "#26a69a", wickDownColor: "#ef5350" });
+    } else if (mode === "line") {
+      seriesRef.current = chart.addSeries(LineSeries, { ...common, color: "#3b9eff", lineWidth: 2, crosshairMarkerVisible: true });
+    } else {
+      seriesRef.current = chart.addSeries(BarSeries, { ...common, upColor: "#26a69a", downColor: "#ef5350", openVisible: true, thinBars: false });
+    }
+    const current = seriesRef.current;
+    const visibleRange = chart.timeScale().getVisibleRange();
+    current.setData(candles.map(c => {
+      const time = Math.floor(new Date(c.timestamp).getTime() / 1000);
+      if (mode === "line") return { time, value: Number(c.close) };
+      return { time, open: Number(c.open), high: Number(c.high), low: Number(c.low), close: Number(c.close) };
+    }));
+    if (lastPriceLineRef.current) {
+      try { current.removePriceLine(lastPriceLineRef.current); } catch { /* previous series was removed */ }
+      lastPriceLineRef.current = null;
+    }
+    if (shouldFitContentRef.current || !visibleRange) {
+      chart.timeScale().fitContent();
+      shouldFitContentRef.current = false;
+    } else {
+      try { chart.timeScale().setVisibleRange(visibleRange); } catch { /* preserve prior viewport when possible */ }
+    }
+    const crosshair = (param: any) => {
+      if (!param?.time || !param.seriesData) { setHovered(null); return; }
+      const stamp = typeof param.time === "number" ? param.time : null;
+      setHovered(stamp ? candleByTime.get(stamp) ?? null : null);
+    };
+    chart.subscribeCrosshairMove(crosshair);
+    return () => chart.unsubscribeCrosshairMove(crosshair);
+  }, [candles, mode, theme, latest, candleByTime]);
+
+  useEffect(() => {
+    const chart = chartRef.current;
+    if (!chart || candles.length === 0) return;
+    const onVisibleRange = async (logicalRange: any) => {
+      if (!logicalRange || logicalRange.from > 5 || loadingOlderRef.current || olderExhaustedRef.current) return;
+      const oldest = candles[0];
+      const oldestDate = istDate(new Date(oldest.timestamp));
+      const dailySource = interval === "1d" || interval === "1w" || interval === "1M";
+      const maxDays = dailySource ? 365 : 90;
+      const previousEnd = new Date(oldestDate + "T00:00:00+05:30");
+      previousEnd.setDate(previousEnd.getDate() - 1);
+      const endDate = istDate(previousEnd);
+      const previousStart = new Date(endDate + "T00:00:00+05:30");
+      previousStart.setDate(previousStart.getDate() - (maxDays - 1));
+      let startDate = istDate(previousStart);
+      const earliest = dailySource ? "1990-07-03" : istDate(new Date(new Date().setFullYear(new Date().getFullYear() - 5)));
+      if (startDate < earliest) startDate = earliest;
+      if (endDate < startDate || oldestDate <= earliest) { olderExhaustedRef.current = true; return; }
+      loadingOlderRef.current = true;
+      const requestId = chartRequestRef.current;
+      setLoadingOlder(true);
+      try {
+        const params = new URLSearchParams({
+          instrument_id: instrumentId, interval,
+          start: toIsoIst(startDate), end: toIsoIst(endDate, true),
+        });
+        const result = await getJson<CandleResponse>("/api/v1/market-data/history?" + params.toString());
+        if (requestId !== chartRequestRef.current) return;
+        const olderCandles = result.candles.filter(c => new Date(c.timestamp).getTime() < new Date(oldest.timestamp).getTime());
+        if (!olderCandles.length) {
+          olderExhaustedRef.current = true;
+          setChartError("Dhan has no earlier candles available for this instrument and timeframe.");
+          return;
+        }
+        shouldFitContentRef.current = false;
+        setCandles(current => {
+          const merged = new Map(current.map(c => [c.timestamp, c]));
+          olderCandles.forEach(c => merged.set(c.timestamp, c));
+          return [...merged.values()].sort((a, b) => a.timestamp.localeCompare(b.timestamp));
+        });
+        const coverageStart = result.available_history_start ? new Date(result.available_history_start).toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata" }) : "";
+        const coverageEnd = result.available_history_end ? new Date(result.available_history_end).toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata" }) : "";
+        if (coverageStart && coverageEnd) setCoverage(coverageStart + " – " + coverageEnd + " · " + result.request_batches + " batches");
+      } catch (error) {
+        if (requestId === chartRequestRef.current) {
+          olderExhaustedRef.current = true;
+          setChartError(error instanceof Error ? error.message : "Unable to load older Dhan candles.");
+        }
+      } finally {
+        loadingOlderRef.current = false;
+        setLoadingOlder(false);
+      }
+    };
+    chart.timeScale().subscribeVisibleLogicalRangeChange(onVisibleRange);
+    return () => chart.timeScale().unsubscribeVisibleLogicalRangeChange(onVisibleRange);
+  }, [candles, interval, instrumentId]);
+
+  useEffect(() => {
+    const series = seriesRef.current;
+    if (!series) return;
+    if (lastPriceLineRef.current) {
+      try { series.removePriceLine(lastPriceLineRef.current); } catch { /* chart series was replaced */ }
+      lastPriceLineRef.current = null;
+    }
+    const price = selectedQuote?.last_price ?? latest?.close;
+    if (price !== undefined && price !== null && Number.isFinite(Number(price))) {
+      lastPriceLineRef.current = series.createPriceLine({ price: Number(price), color: "#e3b341", lineWidth: 1, lineStyle: 2, axisLabelVisible: true, title: selectedQuote ? "LTP" : "Last" });
+    }
+  }, [selectedQuote?.last_price, latest?.close, mode, theme]);
+
+  useEffect(() => {
+    if (!pendingGoToDate || !candles.length || !chartRef.current) return;
+    const from = Math.floor(new Date(pendingGoToDate + "T00:00:00+05:30").getTime() / 1000);
+    const to = from + 86400;
+    try {
+      chartRef.current.timeScale().setVisibleRange({ from: from as any, to: to as any });
+      setPendingGoToDate(null);
+    } catch {
+      setChartError("Dhan returned no candles around the selected historical date.");
+      setPendingGoToDate(null);
+    }
+  }, [candles, pendingGoToDate, theme]);
+
   const onRefresh = async () => { setRefreshing(true); await Promise.all([refreshQuotes(), loadCandles()]); setRefreshing(false); };
-  const lastBar = useMemo(() => latest ? new Date(latest.timestamp).toLocaleString("en-IN") : "—", [latest]);
+  const setLatest = () => chartRef.current?.timeScale().scrollToRealTime();
+  const resetView = () => chartRef.current?.timeScale().fitContent();
+  const goToSelectedDate = () => {
+    if (!goToDate) return;
+    const target = new Date(goToDate + "T00:00:00+05:30");
+    const from = new Date(target); from.setDate(from.getDate() - 7);
+    const to = new Date(target); to.setDate(to.getDate() + 7);
+    setCustomStart(istDate(from));
+    setCustomEnd(istDate(to));
+    setPendingGoToDate(goToDate);
+    setRange("CUSTOM");
+  };
+  const toggleFullscreen = async () => {
+    const node = chartHost.current?.parentElement;
+    if (!node) return;
+    if (document.fullscreenElement) await document.exitFullscreen();
+    else if (node.requestFullscreen) await node.requestFullscreen();
+  };
 
   return <section className="index-terminal-workspace">
-    <div className="index-workspace-heading"><div><span className="eyebrow">NSE · INDEX MARKET WATCH</span><h2>Indices</h2><p className="muted small">Select an index to open its interactive price chart. Quotes refresh automatically.</p></div><div className="index-feed-meta"><span className={quotes?.feed_status === "CONNECTED" ? "feed-state connected" : "feed-state"}><i />{quotes?.feed_status?.replace(/_/g, " ") ?? "CHECKING FEED"}</span><button className="refresh-button" onClick={() => void onRefresh()} disabled={refreshing}>{refreshing ? "Refreshing…" : "Refresh"}</button></div></div>
+    <div className="index-workspace-heading">
+      <div><span className="eyebrow">NSE · INDEX MARKET WATCH</span><h2>Indices</h2><p className="muted small">Select NIFTY 50 or BANKNIFTY to inspect genuine DhanHQ historical prices.</p></div>
+      <div className="index-feed-meta"><span className={quotes?.feed_status === "CONNECTED" ? "feed-state connected" : "feed-state"}><i />{quotes?.feed_status?.replace(/_/g, " ") ?? "CHECKING FEED"}</span><button className="refresh-button" onClick={() => void onRefresh()} disabled={refreshing}>{refreshing ? "Refreshing…" : "Refresh"}</button></div>
+    </div>
     {quoteError && <div className="notice" role="alert">{quoteError}</div>}
     <div className="index-quote-grid">{(quotes?.quotes ?? []).map(item => {
       const q = item.quote, qAge = ageMs(q), isLive = quotes?.feed_status === "CONNECTED" && qAge !== null && qAge <= 5000;
+      const historicalFallback = instrumentId === item.instrument_id ? latest?.close : null;
+      const shownPrice = q?.last_price ?? historicalFallback;
       const diff = q?.close && Number(q.close) > 0 ? Number(q.last_price) - Number(q.close) : null;
       const pct = diff !== null ? diff / Number(q?.close) * 100 : null;
-      return <button type="button" key={item.instrument_id} onClick={() => changeInstrument(item.instrument_id)} className={`terminal-panel index-quote-card ${instrumentId === item.instrument_id ? "selected" : ""}`} aria-pressed={instrumentId === item.instrument_id}>
-        <span className="index-quote-top"><span><span className="eyebrow">{item.exchange} INDEX</span><strong>{item.display_name || item.symbol}</strong></span><span className={isLive ? "quote-state live" : "quote-state"}><i />{isLive ? "LIVE" : q ? "STALE" : "NO TICK"}</span></span>
-        <span className="index-quote-price">{q ? `₹${fmt(q.last_price)}` : "—"}</span>
+      return <button type="button" key={item.instrument_id} onClick={() => setSelectedId(item.instrument_id)} className={`terminal-panel index-quote-card ${instrumentId === item.instrument_id ? "selected" : ""}`} aria-pressed={instrumentId === item.instrument_id}>
+        <span className="index-quote-top"><span><span className="eyebrow">{item.exchange} INDEX</span><strong>{item.display_name || item.symbol}</strong></span><span className={isLive ? "quote-state live" : "quote-state"}><i />{isLive ? "LIVE" : q ? "STALE" : historicalFallback ? "LAST CLOSE" : "NO TICK"}</span></span>
+        <span className="index-quote-price">{shownPrice !== null && shownPrice !== undefined ? `₹${fmt(shownPrice)}` : "—"}</span>
         <span className={diff !== null && diff >= 0 ? "live-change up" : "live-change down"}>{diff === null ? "Change unavailable" : `${diff >= 0 ? "+" : ""}${fmt(diff)} (${pct! >= 0 ? "+" : ""}${fmt(pct!)}%)`}</span>
         <span className="index-quote-footer">O {fmt(q?.open)} · H {fmt(q?.high)} · L {fmt(q?.low)} · Prev C {fmt(q?.close)}</span>
       </button>;
     })}{!quotes?.quotes.length && <div className="terminal-panel live-empty">Waiting for configured index quotes…</div>}</div>
 
     <div className="terminal-panel index-chart-panel">
-      <div className="index-chart-heading"><div><span className="eyebrow">PRICE CHART · {selected?.exchange ?? "NSE"}</span><h2>{selected?.display_name ?? "NIFTY 50"} <span className="chart-instrument">{instrumentId}</span></h2><div className="index-chart-price-row"><strong>{selectedQuote ? `₹${fmt(selectedQuote.last_price)}` : "—"}</strong><span className={change !== null && change >= 0 ? "up" : "down"}>{change === null ? "Live change unavailable" : `${change >= 0 ? "+" : ""}${fmt(change)} (${changePct! >= 0 ? "+" : ""}${fmt(changePct!)}%)`}</span></div></div>
-        <span className={live ? "quote-state live" : "quote-state"}><i />{live ? "LIVE QUOTE" : selectedQuote ? "LAST TICK · STALE" : "WAITING FOR TICK"}</span>
+      <div className="index-chart-heading">
+        <div><span className="eyebrow">PRICE CHART · {selected?.exchange ?? "NSE"}</span><h2>{selected?.display_name ?? "NIFTY 50"} <span className="chart-instrument">{instrumentId}</span></h2>
+          <div className="index-chart-price-row"><strong>{headlinePrice !== null && headlinePrice !== undefined ? `₹${fmt(headlinePrice)}` : "—"}</strong>
+            <span className={headlineChange !== null && headlineChange >= 0 ? "up" : "down"}>{headlineChange === null ? "Change unavailable" : `${headlineChange >= 0 ? "+" : ""}${fmt(headlineChange)} (${headlineChangePct! >= 0 ? "+" : ""}${fmt(headlineChangePct!)}%)`}</span></div>
+        </div><span className={live ? "quote-state live" : "quote-state"}><i />{live ? "LIVE QUOTE" : selectedQuote ? "LAST TICK · STALE" : "WAITING FOR TICK"}</span>
       </div>
-      <div className="index-chart-toolbar"><div className="chart-control-group"><span>TIMEFRAME</span>{intervals.map(value => <button key={value} className={interval === value ? "chart-chip active" : "chart-chip"} onClick={() => { setInterval(value); setRange(value === "1d" ? "1mo" : value === "1h" ? "3mo" : value === "1m" ? "1d" : value === "3m" ? "2d" : "5d"); }}>{value}</button>)}</div>
-        <div className="chart-control-group"><span>RANGE</span>{[["1d","1D"],["2d","2D"],["5d","5D"],["1mo","1M"],["3mo","3M"]].map(([value,label]) => <button key={value} className={range === value ? "chart-chip active" : "chart-chip"} onClick={() => setRange(value)}>{label}</button>)}</div>
-        <div className="chart-control-group chart-mode-group"><span>VIEW</span><button className={mode === "candles" ? "chart-chip active" : "chart-chip"} onClick={() => setMode("candles")}>Candlestick</button><button className={mode === "line" ? "chart-chip active" : "chart-chip"} onClick={() => setMode("line")}>Line</button></div><div className="chart-control-group chart-zoom-group"><span>ZOOM</span><button className="chart-chip" onClick={() => setZoom(value => Math.max(.5, Number((value - .25).toFixed(2))))} disabled={zoom <= .5}>−</button><button className="chart-chip" onClick={() => setZoom(1)}>Reset</button><button className="chart-chip" onClick={() => setZoom(value => Math.min(3, Number((value + .25).toFixed(2))))} disabled={zoom >= 3}>+</button></div>
+      <div className="index-chart-toolbar">
+        <div className="chart-control-group"><span>TIMEFRAME</span>{intervals.map(value => <button key={value} className={interval === value ? "chart-chip active" : "chart-chip"} onClick={() => setInterval(value)}>{value.toUpperCase()}</button>)}</div>
+        <div className="chart-control-group chart-mode-group"><span>CHART</span><button className={mode === "candles" ? "chart-chip active" : "chart-chip"} onClick={() => setMode("candles")}>Candles</button><button className={mode === "line" ? "chart-chip active" : "chart-chip"} onClick={() => setMode("line")}>Line</button><button className={mode === "bars" ? "chart-chip active" : "chart-chip"} onClick={() => setMode("bars")}>OHLC</button></div>
+        <div className="chart-control-group"><span>DISPLAY</span><button className="chart-chip" onClick={() => setTheme(v => v === "dark" ? "light" : "dark")}>{theme === "dark" ? "Light theme" : "Dark theme"}</button><button className="chart-chip" onClick={resetView}>Reset view</button><button className="chart-chip" onClick={() => chartRef.current?.priceScale("right").applyOptions({ autoScale: true })}>Auto scale</button><button className="chart-chip" onClick={setLatest}>Latest</button><button className="chart-chip" onClick={() => void toggleFullscreen()}>Full screen</button></div>
       </div>
-      <div className="chart-legend"><span><i className="legend-up" /> Bullish</span><span><i className="legend-down" /> Bearish</span><span>Bars: {candles.length.toLocaleString("en-IN")}</span><span>Latest bar: {lastBar}</span><span>{chartUpdated ? `Updated ${chartUpdated.toLocaleTimeString("en-IN")}` : ""}</span></div>
-      {chartLoading && <div className="chart-message">Loading {interval} candles…</div>}
-      {!chartLoading && candles.length > 0 && <PriceChart candles={candles} mode={mode} zoom={zoom} />}
-      {!chartLoading && candles.length === 0 && <div className="chart-empty"><strong>{chartError ? "Chart data unavailable" : "Waiting for chart data"}</strong><p>{chartError || "Choose a timeframe to load stored market candles."}</p></div>}
-      <div className="index-chart-footer"><span>OHLCV · {interval} · Source: Dhan historical API</span><span>Hover a candle to inspect Open / High / Low / Close / Volume.</span></div>
+      <div className="chart-hover-readout">
+        <strong>{selected?.display_name ?? "NIFTY 50"} · NSE</strong><span>{activeBar ? new Date(activeBar.timestamp).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", dateStyle: "medium", timeStyle: "medium" }) + " IST" : "Move crosshair over a candle"}</span>
+        <span>O <b>{fmt(activeBar?.open)}</b></span><span>H <b>{fmt(activeBar?.high)}</b></span><span>L <b>{fmt(activeBar?.low)}</b></span><span>C <b>{fmt(activeBar?.close)}</b></span><span>Vol <b>{fmt(activeBar?.volume, 0)}</b></span>
+      </div>
+      {chartLoading && <div className="chart-message">Loading genuine {interval.toUpperCase()} candles from DhanHQ…</div>}{loadingOlder && <div className="chart-message">Loading older historical candles…</div>}
+      {chartError && !chartLoading && <div className="chart-error" role="alert">{chartError}</div>}
+      <div className={`index-chart-canvas ${theme}`} ref={chartHost} />
+      <div className="index-chart-toolbar range-toolbar">
+        <div className="chart-control-group"><span>DATE RANGE</span>{ranges.map(value => <button key={value} className={range === value ? "chart-chip active" : "chart-chip"} onClick={() => setRange(value)}>{value}</button>)}</div>
+        {range === "CUSTOM" && <div className="chart-control-group custom-date-controls"><label>From <input type="date" value={customStart} max={customEnd} onChange={e => setCustomStart(e.target.value)} /></label><label>To <input type="date" value={customEnd} min={customStart} max={istDate(new Date())} onChange={e => setCustomEnd(e.target.value)} /></label><button className="chart-chip active" onClick={() => void loadCandles()}>Apply</button></div>}
+      </div>
+      <div className="chart-navigation-footer"><div className="chart-control-group"><label>Go to date <input type="date" value={goToDate} onChange={e => setGoToDate(e.target.value)} /></label><button className="chart-chip" onClick={goToSelectedDate}>Go</button></div><span>{candles.length.toLocaleString("en-IN")} bars · {interval.toUpperCase()} · Dhan historical API · IST</span><span>{coverage ? "Coverage: " + coverage : ""}</span><span>{chartUpdated ? `Updated ${chartUpdated.toLocaleTimeString("en-IN")}` : "Not loaded"}</span></div>
     </div>
-    <div className="terminal-panel index-candle-table"><div className="panel-heading"><div><span className="eyebrow">RECENT BAR DATA</span><h3>Latest candles</h3></div><span className="muted tiny">Showing last 12 closed bars</span></div><div className="table-scroll"><table className="data-table"><thead><tr><th>Time</th><th>Open</th><th>High</th><th>Low</th><th>Close</th><th>Volume</th></tr></thead><tbody>{candles.slice(-12).reverse().map(c => <tr key={c.timestamp}><td>{new Date(c.timestamp).toLocaleString("en-IN")}</td><td>{fmt(c.open)}</td><td>{fmt(c.high)}</td><td>{fmt(c.low)}</td><td className={Number(c.close) >= Number(c.open) ? "up" : "down"}>{fmt(c.close)}</td><td>{fmt(c.volume, 0)}</td></tr>)}{!candles.length && <tr><td colSpan={6} className="empty-cell">No candles returned for this selection.</td></tr>}</tbody></table></div></div>
-    <p className="footnote">Live index quotes are supplied by the Dhan feed. The chart uses persisted, completed candles; the newest in-progress candle is not fabricated. Historical chart availability depends on collected or imported candle data. This screen is market-data only and does not place orders.</p>
+    <div className="terminal-panel index-candle-table"><div className="panel-heading"><div><span className="eyebrow">RECENT BAR DATA</span><h3>Latest candles</h3></div><span className="muted tiny">Latest 12 returned candles</span></div><div className="table-scroll"><table className="data-table"><thead><tr><th>Time (IST)</th><th>Open</th><th>High</th><th>Low</th><th>Close</th><th>Volume</th></tr></thead><tbody>{candles.slice(-12).reverse().map(c => <tr key={c.timestamp}><td>{new Date(c.timestamp).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })}</td><td>{fmt(c.open)}</td><td>{fmt(c.high)}</td><td>{fmt(c.low)}</td><td className={Number(c.close) >= Number(c.open) ? "up" : "down"}>{fmt(c.close)}</td><td>{fmt(c.volume, 0)}</td></tr>)}{!candles.length && <tr><td colSpan={6} className="empty-cell">No candles returned for this selection.</td></tr>}</tbody></table></div></div>
+    <p className="footnote">Historical candles are fetched from DhanHQ using the operator-verified index mapping. The chart never generates placeholder prices. Intraday retention is subject to Dhan's current API availability and account permissions. Charting powered by <a href="https://www.tradingview.com/lightweight-charts/" target="_blank" rel="noreferrer">TradingView Lightweight Charts</a>. Live order execution is not part of this screen.</p>
   </section>;
 }
