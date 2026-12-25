@@ -106,4 +106,4 @@ def aggregate_candles(candles: list[dict[str, Any]], *, interval: str) -> list[d
 INTRADAY_HISTORY_YEARS = 5
 INTRADAY_REQUEST_WINDOW_DAYS = 7
 DAILY_REQUEST_WINDOW_DAYS = 365
-NIFTY_HISTORY_START = date(1996, 1, 1)
+NIFTY_HISTORY_START = date(1990, 7, 3)
