@@ -205,7 +205,7 @@ def run_confluence_walk_forward(request: ConfluenceWalkForwardRequest) -> dict:
             "parameter_set_count": len(request.parameter_sets),
             "training_and_validation_overlap": False,
             "indicator_warmup": "each training and validation window is evaluated independently; indicators warm up only on that window",
-            "selection": "maximize training net P&L minus starting capital multiplied by fractional training max drawdown; ties prefer higher net P&L, lower drawdown, then more trades; validation data is never used for selection",
+            "selection": "parameters are selected using training data only by maximizing net P&L minus starting capital multiplied by fractional training max drawdown; ties prefer higher net P&L, lower drawdown, then more trades; validation data is never used for selection",
             "higher_timeframe": (
                 "completed higher-timeframe bars only"
                 if request.strategy.confirmation_candles is not None else "disabled"
