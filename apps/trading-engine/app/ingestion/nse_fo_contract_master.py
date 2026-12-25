@@ -18,7 +18,7 @@ from pydantic import BaseModel, Field
 NSE_REQUIRED_COLUMNS = {
     "FinInstrmId", "UndrlygFinInstrmId", "FinInstrmNm", "TckrSymb",
     "XpryDt", "StrkPric", "OptnTp", "PrtdToTrad", "MinLot",
-    "NewBrdLotQty", "BidIntrvl", "DelFlg",
+    "NewBrdLotQty", "BidIntrvl", "DelFlg", "StockNm",
 }
 NSE_EXPECTED_COLUMN_COUNT = 150
 NSE_EPOCH = datetime(1980, 1, 1)
