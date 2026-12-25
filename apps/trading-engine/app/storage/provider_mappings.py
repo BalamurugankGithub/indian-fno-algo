@@ -7,6 +7,7 @@ ineligible for feed-event resolution.
 """
 import os
 from datetime import datetime
+from zoneinfo import ZoneInfo
 from typing import Any
 
 import psycopg
@@ -87,13 +88,14 @@ class ProviderInstrumentMappingRepository:
                 JOIN instruments AS canonical
                   ON canonical.instrument_id = mapping.instrument_id
                  AND canonical.is_active = TRUE
+                 AND canonical.expiry_date >= %s
                 WHERE mapping.provider_id = %s
                   AND mapping.exchange_segment = %s
                   AND mapping.provider_security_id = %s
                   AND mapping.is_active = TRUE
                   AND mapping.verified_at IS NOT NULL
                 """,
-                (provider, segment, token),
+                (datetime.now(ZoneInfo('Asia/Kolkata')).date(), provider, segment, token),
             ).fetchone()
         return row[0] if row else None
 
@@ -133,11 +135,12 @@ class ProviderInstrumentMappingRepository:
                 JOIN instruments AS canonical
                   ON canonical.instrument_id = mapping.instrument_id
                  AND canonical.is_active = TRUE
+                 AND canonical.expiry_date >= %s
                 WHERE mapping.provider_id = %s AND mapping.is_active = TRUE
                   AND mapping.verified_at IS NOT NULL
                 ORDER BY mapping.exchange_segment, mapping.provider_security_id
                 """,
-                (provider,),
+                (datetime.now(ZoneInfo('Asia/Kolkata')).date(), provider),
             ).fetchall()
         mappings: dict[tuple[int, int], str] = {}
         for segment, security_id, instrument_id in rows:
