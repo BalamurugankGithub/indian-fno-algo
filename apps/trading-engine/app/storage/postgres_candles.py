@@ -1,3 +1,4 @@
+import json
 import os
 from datetime import date, datetime, timezone
 from zoneinfo import ZoneInfo
@@ -118,7 +119,7 @@ class PostgresCandleRepository:
                         (
                             row["instrument_id"], as_of_date,
                             json.dumps(before, default=str, sort_keys=True),
-                            json.dumps({**before, "is_active": False}, default=str, sort_keys=True),
+                            json.dumps({**before, "is_active": False, "updated_at": updated["updated_at"]}, default=str, sort_keys=True),
                         ),
                     )
                     deactivated.append(row["instrument_id"])
