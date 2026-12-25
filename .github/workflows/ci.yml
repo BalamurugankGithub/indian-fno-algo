@@ -111,6 +111,13 @@ jobs:
           docker compose ps
           docker compose logs --no-color
           exit 1
+      - name: Validate and import sample NIFTY candles
+        shell: bash
+        run: |
+          validation="$(curl -fsS --data-binary @apps/trading-engine/samples/market-data/nifty-5m-simulated.csv -H 'Content-Type: text/csv' http://localhost:8000/api/v1/market-data/import/validate)"
+          echo "$validation" | jq -e '.total_rows == 3 and .accepted_rows == 3 and .rejected_rows == 0'
+          imported="$(curl -fsS --data-binary @apps/trading-engine/samples/market-data/nifty-5m-simulated.csv -H 'Content-Type: text/csv' http://localhost:8000/api/v1/market-data/import)"
+          echo "$imported" | jq -e '.status == "IMPORTED" and .total_rows == 3 and .accepted_rows == 3 and .inserted_rows == 3'
       - name: Stop the local application stack
         if: always()
         run: docker compose down --volumes --remove-orphans
