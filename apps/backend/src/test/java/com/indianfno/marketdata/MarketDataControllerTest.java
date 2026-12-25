@@ -231,4 +231,19 @@ class MarketDataControllerTest {
                 .andExpect(content().json("{\"strategy\":{\"name\":\"EMA_RSI_VWAP_ATR_CONFLUENCE\"},\"count\":1}"));
     }
 
+
+    @Test
+    void confluenceBacktestEndpointForwardsJsonRequest() throws Exception {
+        when(tradingEngine.runConfluenceBacktest(anyString()))
+                .thenReturn(ResponseEntity.ok()
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .body("{\\"summary\\":{\\"trade_count\\":1},\\"execution_assumptions\\":{\\"execution_mode\\":\\"BACKTEST_ONLY\\"}}"));
+
+        mvc.perform(post("/api/v1/backtests/confluence/run")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\\"strategy\\":{},\\"starting_capital\\":\\"100000\\"}"))
+                .andExpect(status().isOk())
+                .andExpect(content().json("{\\"summary\\":{\\"trade_count\\":1},\\"execution_assumptions\\":{\\"execution_mode\\":\\"BACKTEST_ONLY\\"}}"));
+    }
+
 }
