@@ -81,7 +81,8 @@ export default function PaperTradingMonitor() {
   const [account, setAccount] = useState<Account | null>(null);
   const [positions, setPositions] = useState<Position[]>([]);
   const [orders, setOrders] = useState<PaperOrder[]>([]);
-  const [expiryReviews, setExpiryReviews] = useState<ExpiryReview[]>([]);\n  const [performance, setPerformance] = useState<PaperPerformance | null>(null);
+  const [expiryReviews, setExpiryReviews] = useState<ExpiryReview[]>([]);
+  const [performance, setPerformance] = useState<PaperPerformance | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [updatedAt, setUpdatedAt] = useState<Date | null>(null);
@@ -178,12 +179,14 @@ export default function PaperTradingMonitor() {
         request<Account>(`/api/v1/paper/accounts/${encodeURIComponent(id)}`),
         request<PositionResponse>(`/api/v1/paper/accounts/${encodeURIComponent(id)}/positions?open_only=true`),
         request<OrderResponse>(`/api/v1/paper/accounts/${encodeURIComponent(id)}/orders`),
-        request<ExpiryReviewResponse>(`/api/v1/paper/expiry-reviews?account_id=${encodeURIComponent(id)}&open_only=true`),\n        request<PaperPerformance>(`/api/v1/paper/accounts/${encodeURIComponent(id)}/performance`),
+        request<ExpiryReviewResponse>(`/api/v1/paper/expiry-reviews?account_id=${encodeURIComponent(id)}&open_only=true`),
+        request<PaperPerformance>(`/api/v1/paper/accounts/${encodeURIComponent(id)}/performance`),
       ]);
       setAccount(summary);
       setPositions(positionResult.positions);
       setOrders(orderResult.orders);
-      setExpiryReviews(expiryReviewResult.reviews);\n      setPerformance(performanceResult);
+      setExpiryReviews(expiryReviewResult.reviews);
+      setPerformance(performanceResult);
       setUpdatedAt(new Date());
     } catch (err) {
       setAccount(null); setPositions([]); setOrders([]); setExpiryReviews([]); setPerformance(null);
