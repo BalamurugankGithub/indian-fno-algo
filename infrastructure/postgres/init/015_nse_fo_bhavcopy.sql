@@ -17,10 +17,12 @@ CREATE TABLE IF NOT EXISTS nse_fo_bhavcopy_rows (
     source_row_number INTEGER NOT NULL CHECK (source_row_number >= 2),
     same_day_master_match BOOLEAN NOT NULL DEFAULT FALSE,
     raw_record JSONB NOT NULL,
-    PRIMARY KEY (trading_date, exchange_instrument_id),
+    PRIMARY KEY (import_id, exchange_instrument_id),
     UNIQUE (import_id, source_row_number)
 );
 CREATE INDEX IF NOT EXISTS idx_nse_fo_bhavcopy_date_symbol
     ON nse_fo_bhavcopy_rows (trading_date, (raw_record->>'TckrSymb'));
 CREATE INDEX IF NOT EXISTS idx_nse_fo_bhavcopy_import
     ON nse_fo_bhavcopy_rows (import_id);
+CREATE INDEX IF NOT EXISTS idx_nse_fo_bhavcopy_date_instrument
+    ON nse_fo_bhavcopy_rows (trading_date, exchange_instrument_id);
