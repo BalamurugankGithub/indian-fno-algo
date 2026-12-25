@@ -149,3 +149,17 @@ def test_worker_consumes_quote_queue_and_stops_cleanly():
 
     assert worker.status()["status"] == "STOPPED"
     assert worker.status()["seen_quotes"] == 1
+
+
+def test_worker_ignores_index_quotes_for_option_only_paper_accounts():
+    repository = FakePaperRepository(["paper-a"])
+    worker = DhanPaperQuoteWorker(
+        FakeFeedRunner(),
+        paper_repository=repository,
+        enabled_underlyings=[],
+    )
+
+    worker._process_tick(quote().model_copy(update={"instrument_id": "NSE:NIFTY:INDEX"}))
+
+    assert repository.calls == []
+    assert worker.status()["ignored_non_option_quotes"] == 1
