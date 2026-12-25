@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import datetime, timedelta
 from decimal import Decimal
 from pydantic import BaseModel, Field, model_validator
 
@@ -43,6 +43,8 @@ class ConfluenceStrategyRequest(BaseModel):
     require_vwap_confirmation: bool = True
     stop_atr_multiple: Decimal = Field(default=Decimal("1.5"), gt=0, le=20)
     target_atr_multiple: Decimal = Field(default=Decimal("2.0"), gt=0, le=50)
+    confirmation_interval: CandleInterval | None = None
+    confirmation_candles: list[Candle] | None = Field(default=None, max_length=100000)
 
     @model_validator(mode="after")
     def validate_series(self):
@@ -62,4 +64,27 @@ class ConfluenceStrategyRequest(BaseModel):
             if previous is not None and candle.timestamp <= previous:
                 raise ValueError("candles must be strictly ordered oldest first")
             previous = candle.timestamp
+        if (self.confirmation_interval is None) != (self.confirmation_candles is None):
+            raise ValueError("confirmation_interval and confirmation_candles must be provided together")
+        if self.confirmation_candles is not None:
+            interval_minutes = {
+                CandleInterval.ONE_MINUTE: 1,
+                CandleInterval.THREE_MINUTES: 3,
+                CandleInterval.FIVE_MINUTES: 5,
+                CandleInterval.FIFTEEN_MINUTES: 15,
+                CandleInterval.THIRTY_MINUTES: 30,
+                CandleInterval.ONE_HOUR: 60,
+                CandleInterval.ONE_DAY: 1440,
+            }
+            if interval_minutes[self.confirmation_interval] <= interval_minutes[self.interval]:
+                raise ValueError("confirmation_interval must be higher than the strategy interval")
+            if len(self.confirmation_candles) < self.slow_period + 1:
+                raise ValueError("provide at least slow_period + 1 confirmation candles")
+            confirmation_previous: datetime | None = None
+            for candle in self.confirmation_candles:
+                if candle.instrument_id != self.instrument_id or candle.interval != self.confirmation_interval:
+                    raise ValueError("confirmation candles must match instrument_id and confirmation_interval")
+                if confirmation_previous is not None and candle.timestamp <= confirmation_previous:
+                    raise ValueError("confirmation candles must be strictly ordered oldest first")
+                confirmation_previous = candle.timestamp
         return self
