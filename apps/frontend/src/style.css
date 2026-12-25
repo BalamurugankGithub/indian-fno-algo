@@ -473,3 +473,8 @@ body{background:#080f1a}
 .live-change{font-size:.8rem;font-weight:650}
 @media(max-width:900px){.index-chart-toolbar{align-items:flex-start}.range-toolbar{display:block}.range-toolbar>.chart-control-group{margin-bottom:10px}.custom-date-controls{margin-left:0}.chart-navigation-footer{align-items:flex-start;flex-direction:column}.chart-navigation-footer .chart-control-group{margin:0}}
 @media(max-width:620px){.index-workspace-heading,.index-chart-heading{flex-direction:column}.index-feed-meta{width:100%;justify-content:space-between}.index-quote-grid{grid-template-columns:1fr}.index-chart-panel{padding:12px}.index-chart-canvas{height:360px}.chart-hover-readout{gap:8px;font-size:.65rem}.chart-control-group{gap:3px}.chart-chip{padding:6px 7px;font-size:.66rem}.index-candle-table{padding:12px}}
+
+.index-chart-panel:fullscreen{height:100vh;overflow:auto;border-radius:0;background:#0b1421}
+.index-chart-panel:fullscreen .index-chart-canvas{height:calc(100vh - 245px);min-height:320px}
+.index-chart-panel:fullscreen .index-chart-heading{padding-top:8px}
+@media(max-width:620px){.index-chart-panel:fullscreen .index-chart-canvas{height:calc(100vh - 300px)}}
