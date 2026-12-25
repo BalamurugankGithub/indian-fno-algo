@@ -151,6 +151,26 @@ class PaperTradingRepository:
                     raise ValueError("account_id already exists with a different starting_capital")
         return {key: str(value) if isinstance(value, Decimal) else value for key, value in row.items()}
 
+    def list_accounts(self) -> list[dict]:
+        """Return paper-account summaries for the local paper-trading workspace."""
+        with psycopg.connect(self.database_url, row_factory=dict_row) as connection:
+            rows = connection.execute(
+                """
+                SELECT account_id, starting_capital, available_cash,
+                       live_quote_enabled, created_at
+                FROM paper_accounts
+                ORDER BY created_at DESC, account_id
+                """
+            ).fetchall()
+        return [
+            {
+                **row,
+                "starting_capital": str(row["starting_capital"]),
+                "available_cash": str(row["available_cash"]),
+            }
+            for row in rows
+        ]
+
     def preview_entry(self, request, enabled_underlyings: list[UnderlyingConfig]) -> dict:
         """Read-only preflight using the same account limits and cost model as paper fills."""
         enabled = {item.symbol for item in enabled_underlyings}
