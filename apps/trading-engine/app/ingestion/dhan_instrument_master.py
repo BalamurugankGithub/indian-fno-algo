@@ -61,6 +61,7 @@ def fetch_dhan_instrument_master() -> tuple[str, str, str]:
         "SEM_SMST_SECURITY_ID", "SEM_EXM_EXCH_ID", "SEM_SEGMENT",
         "SEM_INSTRUMENT_NAME", "SEM_TRADING_SYMBOL", "SEM_LOT_UNITS",
         "SEM_TICK_SIZE", "SEM_EXPIRY_DATE", "SEM_STRIKE_PRICE", "SEM_OPTION_TYPE",
+        "SM_SYMBOL_NAME",
     }
     headers = set(reader.fieldnames or [])
     missing = sorted(required - headers)
@@ -120,7 +121,7 @@ def fetch_dhan_instrument_master() -> tuple[str, str, str]:
             "exchange_segment": exchange_segment,
             "provider_security_id": token,
             "trading_symbol": symbol,
-            "underlying_symbol": "",
+            "underlying_symbol": (row.get("SM_SYMBOL_NAME") or "").strip().upper(),
             "expiry_date": expiry,
             "strike_price": strike,
             "option_type": option_type,
