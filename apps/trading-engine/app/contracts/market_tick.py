@@ -14,6 +14,8 @@ class MarketTick(BaseModel):
     last_price: Decimal = Field(gt=0)
     bid_price: Decimal | None = Field(default=None, gt=0)
     ask_price: Decimal | None = Field(default=None, gt=0)
+    bid_quantity: int | None = Field(default=None, ge=0)
+    ask_quantity: int | None = Field(default=None, ge=0)
     last_quantity: int | None = Field(default=None, ge=0)
     cumulative_volume: int | None = Field(default=None, ge=0)
     open: Decimal | None = Field(default=None, gt=0)
@@ -33,6 +35,10 @@ class MarketTick(BaseModel):
         if self.bid_price is not None and self.ask_price is not None:
             if self.bid_price > self.ask_price:
                 raise ValueError("bid_price cannot exceed ask_price")
+        if (self.bid_quantity is None) != (self.ask_quantity is None):
+            raise ValueError("bid_quantity and ask_quantity must be provided together")
+        if self.bid_quantity is not None and self.bid_price is None:
+            raise ValueError("depth quantities require a two-sided bid/ask quote")
 
         ohlc = (self.open, self.high, self.low, self.close)
         if any(value is not None for value in ohlc):
