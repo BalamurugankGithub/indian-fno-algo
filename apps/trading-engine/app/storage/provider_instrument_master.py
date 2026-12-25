@@ -268,6 +268,165 @@ class ProviderInstrumentMasterRepository:
         }
 
 
+    def verify_index_mappings(
+        self,
+        *,
+        import_id: UUID,
+        selections: list[dict[str, Any]],
+        reviewed_by: str,
+        rationale: str,
+        acknowledge_unsigned_source: bool,
+        enabled_underlyings: set[str],
+    ) -> dict[str, Any]:
+        """Operator-review Dhan IDX_I rows against strict canonical index aliases."""
+        from datetime import datetime, timedelta, timezone
+
+        if not acknowledge_unsigned_source:
+            raise ValueError("Explicit acknowledgement of the unsigned source is required")
+        if not selections or not reviewed_by.strip() or not rationale.strip():
+            raise ValueError("Selections, reviewed_by and rationale are required")
+        row_numbers = [int(item["row_number"]) for item in selections]
+        instrument_ids = [str(item["instrument_id"]).strip() for item in selections]
+        if len(row_numbers) != len(set(row_numbers)) or len(instrument_ids) != len(set(instrument_ids)):
+            raise ValueError("Index mapping selections must have unique rows and canonical instruments")
+        allowed = {
+            f"{exchange}:{symbol}:INDEX": {
+                "NIFTY": {"NIFTY", "NIFTY50"},
+                "BANKNIFTY": {"BANKNIFTY", "NIFTYBANK"},
+                "SENSEX": {"SENSEX", "BSESENSEX"},
+            }.get(symbol, {symbol})
+            for symbol, exchange in (
+                (item, "NSE" if item in {"NIFTY", "BANKNIFTY"} else "BSE")
+                for item in enabled_underlyings
+            )
+        }
+        if any(instrument_id not in allowed for instrument_id in instrument_ids):
+            raise ValueError("Only enabled canonical index instruments can be mapped")
+        approved = []
+        with psycopg.connect(self.database_url, row_factory=dict_row) as connection:
+            with connection.transaction():
+                imported = connection.execute(
+                    """
+                    SELECT import_id, provider_id, source_uri, source_sha256,
+                           imported_at, status
+                    FROM provider_instrument_master_imports
+                    WHERE import_id = %s
+                    FOR UPDATE
+                    """,
+                    (import_id,),
+                ).fetchone()
+                if imported is None:
+                    raise LookupError("Provider instrument-master import not found")
+                if imported["provider_id"] != "DHAN":
+                    raise ValueError("Index mapping verification is supported only for DHAN")
+                if imported["status"] not in {"PENDING_REVIEW", "REVIEWED"}:
+                    raise ValueError("Only pending or partially reviewed imports can be verified")
+                if imported["imported_at"] < datetime.now(timezone.utc) - timedelta(hours=24):
+                    raise ValueError("Import is older than the 24-hour review window; refresh the master")
+                if not (imported["source_uri"] or "").startswith("https://images.dhan.co/"):
+                    raise ValueError("Dhan source URI is not on the official HTTPS host")
+                for row_number, instrument_id in zip(row_numbers, instrument_ids):
+                    staged = connection.execute(
+                        """
+                        SELECT row_number, exchange_segment, provider_security_id,
+                               trading_symbol, underlying_symbol
+                        FROM provider_instrument_master_rows
+                        WHERE import_id = %s AND row_number = %s
+                        """,
+                        (import_id, row_number),
+                    ).fetchone()
+                    if staged is None:
+                        raise ValueError(f"Unknown staged row number: {row_number}")
+                    if staged["exchange_segment"] != "IDX_I":
+                        raise ValueError(f"Staged row {row_number} is not an IDX_I index instrument")
+                    symbol = instrument_id.split(":")[1]
+                    names = {
+                        "".join(ch for ch in str(value or "").upper() if ch.isalnum())
+                        for value in (staged["trading_symbol"], staged["underlying_symbol"])
+                    }
+                    if not (names & allowed[instrument_id]):
+                        raise ValueError(
+                            f"Staged row {row_number} does not identify canonical index {symbol}"
+                        )
+                    if not str(staged["provider_security_id"]).isdigit():
+                        raise ValueError(f"Staged row {row_number} has a non-numeric Dhan security ID")
+                    canonical = connection.execute(
+                        """
+                        SELECT exchange, segment, instrument_type, is_active
+                        FROM instruments WHERE instrument_id = %s
+                        FOR SHARE
+                        """,
+                        (instrument_id,),
+                    ).fetchone()
+                    expected_exchange = instrument_id.split(":")[0]
+                    if canonical != {
+                        "exchange": expected_exchange,
+                        "segment": "EQUITY",
+                        "instrument_type": "INDEX",
+                        "is_active": True,
+                    }:
+                        raise ValueError(f"Canonical index {instrument_id} is missing or inactive")
+                    old = connection.execute(
+                        """
+                        SELECT provider_id, instrument_id, exchange_segment,
+                               provider_security_id, is_active, verified_at
+                        FROM provider_instrument_mappings
+                        WHERE provider_id = 'DHAN' AND instrument_id = %s
+                        FOR UPDATE
+                        """,
+                        (instrument_id,),
+                    ).fetchone()
+                    saved = connection.execute(
+                        """
+                        INSERT INTO provider_instrument_mappings (
+                            provider_id, instrument_id, exchange_segment,
+                            provider_security_id, is_active, verified_at
+                        ) VALUES ('DHAN', %s, 'IDX_I', %s, TRUE, NOW())
+                        ON CONFLICT (provider_id, instrument_id) DO UPDATE SET
+                            exchange_segment = EXCLUDED.exchange_segment,
+                            provider_security_id = EXCLUDED.provider_security_id,
+                            is_active = TRUE, verified_at = NOW(), updated_at = NOW()
+                        RETURNING provider_id, instrument_id, exchange_segment,
+                                  provider_security_id, is_active, verified_at
+                        """,
+                        (instrument_id, staged["provider_security_id"]),
+                    ).fetchone()
+                    action = "REVERIFIED" if old and old["verified_at"] is not None else "VERIFIED"
+                    connection.execute(
+                        """
+                        INSERT INTO provider_instrument_mapping_audit (
+                            provider_id, instrument_id, import_id, source_sha256,
+                            row_number, action, reviewed_by, rationale,
+                            trust_status, verification_method, old_mapping, new_mapping
+                        ) VALUES ('DHAN', %s, %s, %s, %s, %s, %s, %s,
+                                  'OFFICIAL_HTTPS_UNSIGNED', 'OPERATOR_REVIEW',
+                                  %s::jsonb, %s::jsonb)
+                        """,
+                        (
+                            instrument_id, import_id, imported["source_sha256"],
+                            row_number, action, reviewed_by.strip(), rationale.strip(),
+                            json.dumps(dict(old), default=str) if old else None,
+                            json.dumps(dict(saved), default=str),
+                        ),
+                    )
+                    approved.append({
+                        "row_number": row_number,
+                        "instrument_id": instrument_id,
+                        "provider_security_id": staged["provider_security_id"],
+                        "action": action,
+                    })
+        return {
+            "status": "VERIFIED",
+            "import_id": str(import_id),
+            "provider_id": "DHAN",
+            "approved_rows": approved,
+            "trust_status": "OFFICIAL_HTTPS_UNSIGNED",
+            "verification_method": "OPERATOR_REVIEW",
+            "reviewed_by": reviewed_by.strip(),
+            "verification_performed": True,
+        }
+
+
     def revoke_mapping(
         self,
         *,
