@@ -104,10 +104,10 @@ async def lifespan(app: FastAPI):
             task.cancel()
         if tasks:
             await asyncio.gather(*tasks, return_exceptions=True)
-        if candle_worker is not None:
-            await asyncio.to_thread(candle_worker.stop)
         if feed_runner is not None:
             await asyncio.to_thread(feed_runner.stop)
+        if candle_worker is not None:
+            await asyncio.to_thread(candle_worker.stop)
 
 
 app = FastAPI(
