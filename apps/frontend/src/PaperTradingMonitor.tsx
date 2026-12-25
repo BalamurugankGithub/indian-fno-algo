@@ -62,6 +62,39 @@ export default function PaperTradingMonitor() {
   const [quoteToggleLoading, setQuoteToggleLoading] = useState(false);
   const [quoteToggleError, setQuoteToggleError] = useState("");
   const [quoteToggleMessage, setQuoteToggleMessage] = useState("");
+  const [newAccountId, setNewAccountId] = useState("");
+  const [newStartingCapital, setNewStartingCapital] = useState("100000");
+  const [creatingAccount, setCreatingAccount] = useState(false);
+  const [createError, setCreateError] = useState("");
+  const [createMessage, setCreateMessage] = useState("");
+
+  async function createAccount() {
+    const id = newAccountId.trim();
+    const capital = Number(newStartingCapital);
+    if (!id) { setCreateError("Enter a unique paper account ID."); return; }
+    if (!Number.isFinite(capital) || capital <= 0) {
+      setCreateError("Starting capital must be a positive amount.");
+      return;
+    }
+    setCreatingAccount(true);
+    setCreateError("");
+    setCreateMessage("");
+    try {
+      await request<Account>("/api/v1/paper/accounts", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ account_id: id, starting_capital: capital }),
+      });
+      setAccountId(id);
+      setNewAccountId("");
+      setCreateMessage(`Paper account "${id}" is ready with ${money(capital)} starting capital.`);
+      await loadAccount(id);
+    } catch (err) {
+      setCreateError(err instanceof Error ? err.message : "Unable to create paper account.");
+    } finally {
+      setCreatingAccount(false);
+    }
+  }
 
   async function toggleQuoteExecution() {
     if (!account) return;
@@ -93,8 +126,8 @@ export default function PaperTradingMonitor() {
     }
   }
 
-  async function loadAccount() {
-    const id = accountId.trim();
+  async function loadAccount(requestedId = accountId) {
+    const id = requestedId.trim();
     if (!id) { setError("Enter your paper account ID to load its ledger."); return; }
     setLoading(true); setError("");
     try {
@@ -119,15 +152,26 @@ export default function PaperTradingMonitor() {
     <section className="panel paper-panel">
       <div className="panel-heading paper-heading">
         <div><span className="eyebrow">SIMULATED ACCOUNT LEDGER</span><h2>Paper trading monitor</h2></div>
-        <span className="muted tiny">Read-only · paper account only</span>
+        <span className="muted tiny">Paper-only controls · no broker orders</span>
       </div>
       <div className="paper-account-controls">
         <label htmlFor="paper-account-id">Paper account ID</label>
         <input id="paper-account-id" value={accountId} onChange={event => setAccountId(event.target.value)} placeholder="Enter an existing paper account ID" onKeyDown={event => { if (event.key === "Enter") void loadAccount(); }} />
         <button className="refresh-button" onClick={() => void loadAccount()} disabled={loading}>{loading ? "Loading…" : account ? "Refresh account" : "Load account"}</button>
       </div>
+      <div className="paper-subsection paper-create-account">
+        <div className="panel-heading"><div><span className="eyebrow">ISOLATED SIMULATION</span><h3>Create a paper account</h3></div></div>
+        <p className="muted small">Creates a virtual cash ledger only. No broker account, live funds or broker orders are involved.</p>
+        <div className="paper-create-controls">
+          <label htmlFor="new-paper-account-id">New account ID<input id="new-paper-account-id" value={newAccountId} onChange={event => setNewAccountId(event.target.value)} placeholder="e.g. paper-nifty-research" maxLength={64} /></label>
+          <label htmlFor="new-paper-capital">Starting capital (INR)<input id="new-paper-capital" type="number" min="1" step="1000" value={newStartingCapital} onChange={event => setNewStartingCapital(event.target.value)} /></label>
+          <button className="refresh-button" onClick={() => void createAccount()} disabled={creatingAccount}>{creatingAccount ? "Creating…" : "Create paper account"}</button>
+        </div>
+        {createMessage && <p className="muted small" role="status">{createMessage}</p>}
+        {createError && <div className="notice paper-error" role="alert">{createError}</div>}
+      </div>
       {updatedAt && <p className="muted tiny paper-updated">Last updated {updatedAt.toLocaleTimeString("en-IN")}</p>}
-      {error && <div className="notice paper-error" role="alert"><strong>Paper account unavailable</strong><p>{error}</p><p>Use an existing account ID. This monitor does not create accounts or submit orders.</p></div>}
+      {error && <div className="notice paper-error" role="alert"><strong>Paper account unavailable</strong><p>{error}</p><p>Enter an existing account ID or create a new isolated paper account below.</p></div>}
       {account ? (
         <>
           <div className="paper-stats">
@@ -198,7 +242,7 @@ export default function PaperTradingMonitor() {
           <p className="muted footnote">Account summary reports realized P&amp;L for the current India trading date. Open-position unrealized P&amp;L is not provided by the current API and is intentionally not estimated here.</p>
         </>
       ) : !error ? <p className="paper-empty muted">Load an existing paper account to inspect balances, open positions and simulated order history.</p> : null}
-      <p className="paper-safety"><strong>Safety:</strong> This screen only reads the simulated paper ledger. It does not place, modify or cancel orders, and it does not connect to a broker.</p>
+      <p className="paper-safety"><strong>Safety:</strong> This screen can create an isolated paper account, change its quote-execution opt-in and read the simulated ledger. It does not submit broker orders or connect to a broker trading endpoint.</p>
     </section>
   );
 }
