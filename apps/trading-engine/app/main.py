@@ -1,6 +1,6 @@
 import asyncio
 from contextlib import asynccontextmanager
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 import hmac
 import os
 from zoneinfo import ZoneInfo
@@ -65,6 +65,22 @@ class ProviderInstrumentReviewRequest(BaseModel):
     rationale: str = Field(min_length=10, max_length=1000)
     acknowledge_unsigned_source: bool = False
 
+class ProviderIndexMappingSelection(BaseModel):
+    row_number: int = Field(ge=2)
+    instrument_id: str = Field(min_length=1, max_length=100)
+
+
+class ProviderIndexMappingReviewRequest(BaseModel):
+    selections: list[ProviderIndexMappingSelection] = Field(min_length=1, max_length=10)
+    rationale: str = Field(min_length=10, max_length=1000)
+    acknowledge_unsigned_source: bool = False
+
+
+class LiveOptionChainRequest(BaseModel):
+    underlying: str = Field(min_length=1, max_length=20)
+    expiry_date: date
+    strikes_each_side: int = Field(default=5, ge=1, le=25)
+
 
 class ProviderInstrumentRevocationRequest(BaseModel):
     provider_id: str = Field(min_length=1, max_length=40)
@@ -79,6 +95,14 @@ async def lifespan(app: FastAPI):
     feed_runner = None
     candle_worker = None
     paper_quote_worker = None
+    try:
+        await asyncio.to_thread(
+            PostgresCandleRepository().ensure_index_instruments,
+            get_enabled_underlyings(),
+        )
+        app.state.index_instrument_seed_error = None
+    except Exception as exc:
+        app.state.index_instrument_seed_error = type(exc).__name__
     dhan_settings = DhanSettings.from_env()
     if dhan_settings.auto_start:
         feed_runner = DhanMarketFeedRunner(settings=dhan_settings)
@@ -236,6 +260,119 @@ def latest_market_quotes() -> dict:
         "quotes": quotes,
         "live_order_execution": "DISABLED",
     }
+
+def _option_chain_snapshot(underlying: str, expiry_date: date) -> dict:
+    runner = getattr(app.state, "dhan_feed_runner", None)
+    if runner is None or runner.status().get("status") != "CONNECTED":
+        raise HTTPException(status_code=503, detail="Dhan market feed is not connected")
+    enabled = {item.symbol for item in get_enabled_underlyings()}
+    symbol = underlying.strip().upper()
+    if symbol not in enabled:
+        raise HTTPException(status_code=404, detail="Unknown or disabled underlying")
+    subscribed_ids = runner.option_chain_instrument_ids
+    if not subscribed_ids:
+        raise HTTPException(status_code=409, detail="Select an expiry to subscribe to its option chain")
+    try:
+        contracts = PostgresCandleRepository().list_contracts(
+            underlying=symbol, expiry=expiry_date.isoformat(), instrument_type="OPTION"
+        )
+    except (RuntimeError, psycopg.Error) as exc:
+        raise HTTPException(status_code=503, detail="Option-chain contract lookup failed") from exc
+    selected = [item for item in contracts if item["instrument_id"] in subscribed_ids]
+    if not selected:
+        raise HTTPException(status_code=409, detail="No option contracts are subscribed for this expiry")
+    ticks = {item["instrument_id"]: item for item in runner.latest_ticks()}
+    grouped: dict[Decimal, dict] = {}
+    for contract in selected:
+        strike = Decimal(contract["strike_price"])
+        row = grouped.setdefault(strike, {"strike_price": str(strike), "CE": None, "PE": None})
+        side = contract["option_type"]
+        quote = ticks.get(contract["instrument_id"])
+        row[side] = {
+            "instrument_id": contract["instrument_id"],
+            "trading_symbol": contract["trading_symbol"],
+            "lot_size": contract["lot_size"],
+            "ltp": quote.get("last_price") if quote else None,
+            "bid": quote.get("bid_price") if quote else None,
+            "ask": quote.get("ask_price") if quote else None,
+            "volume": quote.get("cumulative_volume") if quote else None,
+            "open_interest": quote.get("open_interest") if quote else None,
+            "received_at": quote.get("received_at") if quote else None,
+        }
+    return {
+        "underlying": symbol,
+        "expiry_date": expiry_date.isoformat(),
+        "strikes": [grouped[key] for key in sorted(grouped)],
+        "subscribed_contracts": len(selected),
+        "live_order_execution": "DISABLED",
+    }
+
+
+@app.post("/api/v1/market-data/option-chain/subscribe")
+def subscribe_live_option_chain(request: LiveOptionChainRequest) -> dict:
+    """Subscribe only to the selected expiry's strikes nearest the live index price."""
+    underlying = request.underlying.strip().upper()
+    enabled = {item.symbol for item in get_enabled_underlyings()}
+    if underlying not in enabled:
+        raise HTTPException(status_code=404, detail="Unknown or disabled underlying")
+    runner = getattr(app.state, "dhan_feed_runner", None)
+    if runner is None or runner.status().get("status") != "CONNECTED":
+        raise HTTPException(status_code=503, detail="Dhan market feed is not connected")
+    index_id = f"{next(item.exchange for item in get_enabled_underlyings() if item.symbol == underlying)}:{underlying}:INDEX"
+    index_tick = next(
+        (item for item in runner.latest_ticks() if item["instrument_id"] == index_id), None
+    )
+    if not index_tick:
+        raise HTTPException(status_code=409, detail="Waiting for a fresh verified live index tick")
+    received_at = index_tick.get("received_at")
+    if not received_at:
+        raise HTTPException(status_code=409, detail="Index tick has no trusted local receipt timestamp")
+    try:
+        received = datetime.fromisoformat(received_at.replace("Z", "+00:00"))
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail="Index tick receipt timestamp is invalid") from exc
+    if received.tzinfo is None or (datetime.now(received.tzinfo) - received).total_seconds() > 5:
+        raise HTTPException(status_code=409, detail="Index quote is stale; option-chain subscription was not changed")
+    spot = Decimal(str(index_tick["last_price"]))
+    try:
+        contracts = PostgresCandleRepository().list_contracts(
+            underlying=underlying, expiry=request.expiry_date.isoformat(), instrument_type="OPTION"
+        )
+    except (RuntimeError, psycopg.Error) as exc:
+        raise HTTPException(status_code=503, detail="Option-chain contract lookup failed") from exc
+    if not contracts:
+        raise HTTPException(status_code=404, detail="No active canonical option contracts exist for this expiry")
+    strikes = sorted({Decimal(item["strike_price"]) for item in contracts})
+    nearest = sorted(strikes, key=lambda strike: (abs(strike - spot), strike))
+    selected_strikes = set(nearest[: 2 * request.strikes_each_side + 1])
+    selected_contracts = [
+        item for item in contracts if Decimal(item["strike_price"]) in selected_strikes
+    ]
+    instrument_ids = {item["instrument_id"] for item in selected_contracts}
+    if not instrument_ids:
+        raise HTTPException(status_code=404, detail="No option contracts matched the requested strike range")
+    try:
+        subscribed = runner.set_option_chain_instruments(instrument_ids)
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    return {
+        "status": "SUBSCRIBED",
+        "underlying": underlying,
+        "expiry_date": request.expiry_date.isoformat(),
+        "spot_price": str(spot),
+        "strike_count": len(selected_strikes),
+        "subscribed_contracts": len(subscribed),
+        "subscription_limit": DhanMarketFeedRunner.MAX_SUBSCRIPTIONS,
+        "live_order_execution": "DISABLED",
+    }
+
+
+@app.get("/api/v1/market-data/option-chain")
+def get_live_option_chain(underlying: str, expiry_date: date) -> dict:
+    """Return live bid/ask/LTP/OI/volume for the currently subscribed expiry."""
+    return _option_chain_snapshot(underlying, expiry_date)
 
 
 @app.get("/health")
@@ -687,6 +824,45 @@ def verify_provider_instrument_master_rows(
     except psycopg.Error as exc:
         raise HTTPException(status_code=409, detail="Verification transaction failed; no mappings were activated") from exc
 
+
+
+@app.post("/api/v1/provider-instrument-masters/{import_id}/verify-index-mappings")
+def verify_provider_index_mappings(
+    import_id: str,
+    review: ProviderIndexMappingReviewRequest,
+    request: Request,
+) -> dict:
+    """Approve Dhan index tokens against enabled canonical index identities."""
+    from uuid import UUID
+    try:
+        parsed_id = UUID(import_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail="import_id must be a UUID") from exc
+    expected_token = os.getenv("INSTRUMENT_MASTER_REVIEW_TOKEN", "")
+    supplied_token = request.headers.get("x-review-token", "")
+    if not expected_token or not supplied_token or not hmac.compare_digest(expected_token, supplied_token):
+        raise HTTPException(status_code=503 if not expected_token else 403,
+                            detail="Instrument-master review is not configured or reviewer authentication failed")
+    reviewed_by = request.headers.get("x-reviewed-by", "").strip()
+    if not reviewed_by or len(reviewed_by) > 120:
+        raise HTTPException(status_code=422, detail="X-Reviewed-By header is required (max 120 characters)")
+    try:
+        return ProviderInstrumentMasterRepository().verify_index_mappings(
+            import_id=parsed_id,
+            selections=[item.model_dump() for item in review.selections],
+            reviewed_by=reviewed_by,
+            rationale=review.rationale,
+            acknowledge_unsigned_source=review.acknowledge_unsigned_source,
+            enabled_underlyings={item.symbol for item in get_enabled_underlyings()},
+        )
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except psycopg.Error as exc:
+        raise HTTPException(status_code=409, detail="Index mapping verification failed; no mappings were activated") from exc
 
 
 @app.post("/api/v1/provider-instrument-masters/mappings/revoke")

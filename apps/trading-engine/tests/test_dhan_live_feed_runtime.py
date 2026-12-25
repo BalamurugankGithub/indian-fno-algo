@@ -1,5 +1,6 @@
 from datetime import datetime, timezone
 from unittest.mock import Mock
+from types import SimpleNamespace
 
 from app.contracts.market_tick import MarketTick
 from app.providers.dhan import DhanSettings
@@ -20,6 +21,8 @@ class FakeFeed:
     def __init__(self, context, instruments, *, version, on_connect, on_message, on_close, on_error):
         self.context = context
         self.instruments = instruments
+        self.subscribed = []
+        self.unsubscribed = []
         self.version = version
         self.on_connect = on_connect
         self.on_message = on_message
@@ -34,26 +37,46 @@ class FakeFeed:
     def emit(self, packet):
         self.on_message(self, packet)
 
+    def subscribe_symbols(self, instruments):
+        self.subscribed.extend(instruments)
+
+    def unsubscribe_symbols(self, instruments):
+        self.unsubscribed.extend(instruments)
+
     def close_connection(self):
         self.on_close(self)
 
 
 class FakeTickService:
-    verified_mapping_count = 1
+    verified_mapping_count = 3
+
+    def __init__(self):
+        self.counter = 0
+        self.mapping = {
+            "NSE:NIFTY:INDEX": (0, "999"),
+            "NSE:NIFTY:OPT:CALL": (2, "56789"),
+            "NSE:NIFTY:OPT:PUT": (2, "98765"),
+        }
 
     def refresh_verified_mappings(self, instrument_ids):
         self.instrument_ids = instrument_ids
 
-    def subscription_instruments(self, *, request_code):
+    def subscription_instruments(self, *, request_code, instrument_ids=None):
         self.request_code = request_code
-        return [(2, "12345", request_code)]
+        selected = self.instrument_ids if instrument_ids is None else instrument_ids
+        return [
+            (*self.mapping[canonical_id], request_code)
+            for canonical_id in sorted(selected)
+            if canonical_id in self.mapping
+        ]
 
     def ingest_packet(self, packet, *, observed_at):
         assert packet == b"valid-packet"
+        self.counter += 1
         return MarketTick(
             instrument_id="NSE:NIFTY:INDEX",
             timestamp=NOW,
-            last_price="25100.5",
+            last_price=str(25100.5 + self.counter),
             bid_price="25100.0",
             ask_price="25100.5",
             bid_quantity=120,
@@ -77,10 +100,12 @@ def test_live_feed_runner_starts_only_with_verified_instruments_and_emits_ticks(
     FakeFeed.instances.clear()
     monkeypatch.setattr(
         "app.providers.dhan_live_feed.get_enabled_underlyings",
-        lambda: ["NIFTY"],
+        lambda: [SimpleNamespace(exchange="NSE", symbol="NIFTY")],
     )
     instrument_repository = Mock()
-    instrument_repository.get_active_instrument_ids.return_value = {"NSE:NIFTY:INDEX"}
+    instrument_repository.get_active_instrument_ids.return_value = {
+        "NSE:NIFTY:INDEX", "NSE:NIFTY:OPT:CALL", "NSE:NIFTY:OPT:PUT"
+}
     tick_service = FakeTickService()
     runner = DhanMarketFeedRunner(
         settings=ready_settings(),
@@ -93,9 +118,9 @@ def test_live_feed_runner_starts_only_with_verified_instruments_and_emits_ticks(
     assert runner.start() is True
     feed = FakeFeed.instances[-1]
     assert feed.version == "v2"
-    assert feed.instruments == [(2, "12345", 21)]
+    assert feed.instruments == [(0, "999", 21)]
     assert tick_service.request_code == 21
-    assert runner.status()["subscription_mode"] == "FULL_DEPTH"
+    assert runner.status()["subscription_mode"] == "SELECTIVE_FULL_DEPTH"
     assert runner.status()["status"] == "CONNECTED"
 
     feed.emit(b"valid-packet")
@@ -106,6 +131,16 @@ def test_live_feed_runner_starts_only_with_verified_instruments_and_emits_ticks(
     assert quote.bid_quantity == 120 and quote.ask_quantity == 140
     assert runner.status()["accepted_ticks"] == 1
     assert runner.status()["quote_queue_size"] == 0
+
+    subscribed = runner.set_option_chain_instruments({"NSE:NIFTY:OPT:CALL"})
+    assert subscribed == ["NSE:NIFTY:OPT:CALL"]
+    assert feed.subscribed == [(2, "56789", 21)]
+    assert runner.status()["option_chain_subscriptions"] == 1
+    assert runner.status()["subscribed_instruments"] == 2
+
+    runner.set_option_chain_instruments({"NSE:NIFTY:OPT:PUT"})
+    assert feed.unsubscribed == [(2, "56789", 21)]
+    assert feed.subscribed[-1] == (2, "98765", 21)
 
     runner.stop()
     assert runner.status()["status"] == "STOPPED"
@@ -126,7 +161,7 @@ def test_live_feed_runner_fails_closed_without_subscription():
 def test_live_feed_runner_fails_closed_without_verified_mappings(monkeypatch):
     monkeypatch.setattr(
         "app.providers.dhan_live_feed.get_enabled_underlyings",
-        lambda: ["NIFTY"],
+        lambda: [SimpleNamespace(exchange="NSE", symbol="NIFTY")],
     )
     instrument_repository = Mock()
     instrument_repository.get_active_instrument_ids.return_value = {"NSE:NIFTY:INDEX"}
@@ -143,7 +178,7 @@ def test_live_feed_runner_fails_closed_without_verified_mappings(monkeypatch):
         context_factory=Mock(),
     )
     assert runner.start() is False
-    assert runner.status()["status"] == "WAITING_FOR_VERIFIED_MAPPINGS"
+    assert runner.status()["status"] == "WAITING_FOR_VERIFIED_INDEX_MAPPINGS"
     feed_factory.assert_not_called()
 
 
@@ -181,3 +216,31 @@ def test_live_feed_runner_does_not_count_initial_connection_as_reconnect():
     status = runner.status()
     assert status["connection_count"] == 1
     assert status["reconnect_count"] == 0
+
+
+def test_latest_verified_tick_is_cached_when_downstream_queue_is_full(monkeypatch):
+    FakeFeed.instances.clear()
+    monkeypatch.setattr(
+        "app.providers.dhan_live_feed.get_enabled_underlyings",
+        lambda: [SimpleNamespace(exchange="NSE", symbol="NIFTY")],
+    )
+    instrument_repository = Mock()
+    instrument_repository.get_active_instrument_ids.return_value = {"NSE:NIFTY:INDEX"}
+    runner = DhanMarketFeedRunner(
+        settings=ready_settings(),
+        instrument_repository=instrument_repository,
+        tick_service=FakeTickService(),
+        feed_factory=FakeFeed,
+        context_factory=lambda client_id, token: (client_id, token),
+        queue_size=1,
+    )
+    assert runner.start() is True
+    feed = FakeFeed.instances[-1]
+    feed.emit(b"valid-packet")
+    feed.emit(b"valid-packet")
+
+    latest = runner.latest_ticks()
+    assert latest[0]["last_price"] == "25102.5"
+    assert runner.status()["dropped_ticks"] == 1
+    assert runner.status()["accepted_ticks"] == 1
+    runner.stop()

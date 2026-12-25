@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import MarketDataExplorer from "./MarketDataExplorer";
 import LiveMarketWatch from "./LiveMarketWatch";
+import LiveOptionChain from "./LiveOptionChain";
 import PaperTradingMonitor from "./PaperTradingMonitor";
 import StrategySignalWorkbench from "./StrategySignalWorkbench";
 import ConfluenceStrategyWorkbench from "./ConfluenceStrategyWorkbench";
@@ -114,7 +115,7 @@ export default function App() {
           <section className="terminal-panel safety-panel"><span className="eyebrow">SAFETY BOUNDARY</span><strong>Research and simulation only</strong><p>Real market data may be consumed when the Dhan feed is verified and connected. Paper orders are simulated. Live broker order execution remains disabled.</p></section>
         </>;
       case "market": return <><LiveMarketWatch /><MarketDataExplorer /></>;
-      case "options": return <OptionContractSelector />;
+      case "options": return <><LiveOptionChain /><OptionContractSelector /></>;
       case "strategy": return <><StrategySignalWorkbench /><ConfluenceStrategyWorkbench /></>;
       case "backtesting": return <><ConfluenceStrategyWorkbench /><ComingSoon title="Dedicated backtesting workspace" description="A unified backtest history, saved runs, comparison reports and export workflow will be added here. Existing strategy workbench backtest controls remain available above." /></>;
       case "paper": return <PaperTradingMonitor />;
