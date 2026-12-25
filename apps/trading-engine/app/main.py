@@ -1133,7 +1133,11 @@ async def get_dhan_index_history(
             "requested_interval": interval.value,
         })
     if is_intraday:
-        earliest = (datetime.now(ist).date() - timedelta(days=365 * INTRADAY_HISTORY_YEARS))
+        today_ist = datetime.now(ist).date()
+        try:
+            earliest = today_ist.replace(year=today_ist.year - INTRADAY_HISTORY_YEARS)
+        except ValueError:
+            earliest = today_ist.replace(year=today_ist.year - INTRADAY_HISTORY_YEARS, day=28)
         if requested_start.date() < earliest:
             raise HTTPException(status_code=422, detail={
                 "message": "Requested intraday history starts before Dhan's documented active-instrument retention window.",
@@ -1222,7 +1226,7 @@ async def get_dhan_index_history(
         "source_interval": source_interval, "request_batches": len(request_dates),
         "available_history_start": rows[0]["timestamp"] if rows else None,
         "available_history_end": rows[-1]["timestamp"] if rows else None,
-        "documented_retention_start": (datetime.now(ist).date() - timedelta(days=365 * INTRADAY_HISTORY_YEARS)).isoformat() if is_intraday else NIFTY_HISTORY_START.isoformat(),
+        "documented_retention_start": (datetime.now(ist).date().replace(year=datetime.now(ist).date().year - INTRADAY_HISTORY_YEARS)).isoformat() if is_intraday else NIFTY_HISTORY_START.isoformat(),
         "timezone": "Asia/Kolkata", "read_only": True,
     }
 
