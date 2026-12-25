@@ -13,20 +13,28 @@ type Provider = {
   credentials_ready: boolean;
   can_connect: boolean;
   live_connection_implemented: boolean;
-  feed?: {
-    paper_quote_execution?: {
-      status: string;
-      seen_quotes?: number;
-      processed_account_quotes?: number;
-      filled_orders?: number;
-      waiting_orders?: number;
-      rejected_orders?: number;
-    };
-  };
+  feed?: { paper_quote_execution?: { status: string; seen_quotes?: number; processed_account_quotes?: number; filled_orders?: number; waiting_orders?: number; rejected_orders?: number } };
 };
 type ProviderStatus = { providers: Provider[]; live_order_execution: string };
 type Underlying = { symbol: string; display_name: string; exchange: string; enabled: boolean };
 type Universe = { schema_version: number; underlyings: Underlying[] };
+
+const navigation = [
+  { id: "dashboard", label: "Dashboard", icon: "▦", group: "WORKSPACE" },
+  { id: "market", label: "Market Watch", icon: "◷", group: "WORKSPACE" },
+  { id: "options", label: "Option Chain", icon: "⌁", group: "WORKSPACE" },
+  { id: "strategy", label: "Strategy Builder", icon: "◇", group: "RESEARCH" },
+  { id: "backtesting", label: "Backtesting", icon: "↗", group: "RESEARCH" },
+  { id: "paper", label: "Paper Trading", icon: "▶", group: "TRADING" },
+  { id: "positions", label: "Positions & Orders", icon: "▤", group: "TRADING" },
+  { id: "trades", label: "Trade Book & Analytics", icon: "▥", group: "TRADING" },
+  { id: "risk", label: "Risk Management", icon: "⬡", group: "CONTROL" },
+  { id: "contracts", label: "Instruments & Contracts", icon: "⌗", group: "CONTROL" },
+  { id: "broker", label: "Broker & Market Data", icon: "⌁", group: "CONTROL" },
+  { id: "settings", label: "Settings & Monitoring", icon: "⚙", group: "CONTROL" },
+] as const;
+
+type PageId = typeof navigation[number]["id"];
 
 async function getJson<T>(path: string): Promise<T> {
   const response = await fetch(path);
@@ -38,6 +46,15 @@ function StatusValue({ value, good = false }: { value: string; good?: boolean })
   return <strong className={good ? "up" : "neutral"}>{value.replace(/_/g, " ")}</strong>;
 }
 
+function ComingSoon({ title, description }: { title: string; description: string }) {
+  return <section className="terminal-panel coming-soon">
+    <span className="eyebrow">MODULE FOUNDATION</span>
+    <h2>{title}</h2>
+    <p>{description}</p>
+    <div className="module-note"><strong>Not connected yet</strong><span>This screen is reserved in the navigation. We will connect it to verified backend data and workflows before calling it functional.</span></div>
+  </section>;
+}
+
 export default function App() {
   const [health, setHealth] = useState<Health | null>(null);
   const [providers, setProviders] = useState<ProviderStatus | null>(null);
@@ -45,6 +62,7 @@ export default function App() {
   const [errors, setErrors] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
+  const [activePage, setActivePage] = useState<PageId>("dashboard");
 
   const refresh = useCallback(async () => {
     setLoading(true);
@@ -68,91 +86,57 @@ export default function App() {
   useEffect(() => { void refresh(); }, [refresh]);
 
   const enabledCount = universe?.underlyings.filter((item) => item.enabled).length ?? 0;
+  const active = navigation.find((item) => item.id === activePage)!;
+  const dhan = providers?.providers.find((provider) => provider.provider_id === "DHAN");
 
-  return (
-    <main className="shell">
-      <header className="topbar">
-        <div>
-          <span className="eyebrow">RESEARCH &amp; PAPER-TRADING WORKSPACE</span>
-          <h1>Indian F&amp;O Algo</h1>
-          <p className="muted">Broker-independent market research, backtesting and controlled paper trading.</p>
-        </div>
-        <button className="refresh-button" onClick={() => void refresh()} disabled={loading}>
-          {loading ? "Refreshing…" : "Refresh status"}
-        </button>
-      </header>
+  function renderPage() {
+    switch (activePage) {
+      case "dashboard":
+        return <>
+          {errors.length > 0 && <section className="notice" role="alert"><strong>Some dashboard data could not be loaded.</strong>{errors.map((error) => <p key={error}>{error}</p>)}</section>}
+          <section className="welcome-row"><div><span className="eyebrow">TRADING CONTROL CENTRE</span><h2>Market overview</h2><p className="muted">Your research, market-data and paper-trading workspace.</p></div><button className="refresh-button" onClick={() => void refresh()} disabled={loading}>{loading ? "Refreshing…" : "Refresh status"}</button></section>
+          <section className="overview-grid">
+            <article className="terminal-panel metric-card"><span className="eyebrow">BACKEND API</span><div className="metric-value"><span className={health?.status === "UP" ? "status-dot good" : "status-dot"} />{health?.status ?? (loading ? "Checking" : "Unavailable")}</div><p className="muted small">{health?.service ?? "Backend health endpoint"}</p></article>
+            <article className="terminal-panel metric-card"><span className="eyebrow">ENABLED UNDERLYINGS</span><div className="metric-value">{universe ? enabledCount : "—"}</div><p className="muted small">Configured instruments</p></article>
+            <article className="terminal-panel metric-card"><span className="eyebrow">LIVE ORDER EXECUTION</span><div className="metric-value disabled-value">{providers?.live_order_execution?.replace(/_/g, " ") ?? "—"}</div><p className="muted small">Intentionally disabled</p></article>
+            <article className="terminal-panel metric-card"><span className="eyebrow">DHAN ADAPTER</span><div className="metric-value compact-value">{dhan?.readiness?.replace(/_/g, " ") ?? "Unknown"}</div><p className="muted small">Readiness is not proof of an active feed.</p></article>
+          </section>
+          <section className="dashboard-columns">
+            <article className="terminal-panel"><div className="panel-heading"><div><span className="eyebrow">MARKET ACCESS</span><h3>Provider readiness</h3></div></div>
+              {providers?.providers.length ? providers.providers.map((provider) => <div className="data-row" key={provider.provider_id}><div><strong>{provider.provider_id.replace(/_/g, " ")}</strong><p className="muted small">{provider.enabled ? "Enabled in configuration" : "Not enabled"}</p></div><div className="row-status"><StatusValue value={provider.readiness} good={provider.can_connect} /><span className="muted tiny">{provider.can_connect ? "Connection available" : provider.credentials_ready ? "Adapter not connected" : "Credentials / setup pending"}</span></div></div>) : <p className="muted">Provider information unavailable.</p>}
+              <p className="footnote">Configuration readiness does not mean a live market-data stream is connected.</p>
+            </article>
+            <article className="terminal-panel"><div className="panel-heading"><div><span className="eyebrow">CONFIGURATION</span><h3>Instrument universe</h3></div></div>
+              {universe?.underlyings.length ? universe.underlyings.map((item) => <div className="data-row" key={`${item.exchange}:${item.symbol}`}><div><strong>{item.symbol}</strong><p className="muted small">{item.display_name} · {item.exchange}</p></div><StatusValue value={item.enabled ? "ENABLED" : "DISABLED"} good={item.enabled} /></div>) : <p className="muted">Instrument configuration unavailable.</p>}
+            </article>
+          </section>
+          <section className="terminal-panel safety-panel"><span className="eyebrow">SAFETY BOUNDARY</span><strong>Research and simulation only</strong><p>Real market data may be consumed when the Dhan feed is verified and connected. Paper orders are simulated. Live broker order execution remains disabled.</p></section>
+        </>;
+      case "market": return <><MarketDataExplorer /></>;
+      case "options": return <OptionContractSelector />;
+      case "strategy": return <><StrategySignalWorkbench /><ConfluenceStrategyWorkbench /></>;
+      case "backtesting": return <><ConfluenceStrategyWorkbench /><ComingSoon title="Dedicated backtesting workspace" description="A unified backtest history, saved runs, comparison reports and export workflow will be added here. Existing strategy workbench backtest controls remain available above." /></>;
+      case "paper": return <PaperTradingMonitor />;
+      case "positions": return <><PaperTradingMonitor /><ComingSoon title="Dedicated positions and orders" description="This view will separate open positions, order lifecycle, fills and live mark-to-market from the paper account overview." /></>;
+      case "trades": return <ComingSoon title="Trade book & analytics" description="A searchable trade ledger with strategy-wise, daily and monthly performance, drawdown and downloadable reports." />;
+      case "risk": return <ComingSoon title="Risk management" description="Central risk limits for daily loss, trade count, position sizing, per-trade exposure and paper-trading kill switch." />;
+      case "contracts": return <><OptionContractSelector /><ComingSoon title="Instrument and contract administration" description="Underlying registry, expiry lifecycle, lot-size and tick-size validation, and verified provider mappings." /></>;
+      case "broker": return <ComingSoon title="Broker & market data" description="Dhan authentication readiness, subscription state, WebSocket health, accepted ticks, reconnects and last-message timestamps. No credentials are displayed here." />;
+      case "settings": return <ComingSoon title="Settings & system monitoring" description="Application preferences, session configuration, service health, structured logs and audit events." />;
+    }
+  }
 
-      {errors.length > 0 && (
-        <section className="notice" role="alert">
-          <strong>Some dashboard data could not be loaded.</strong>
-          {errors.map((error) => <p key={error}>{error}</p>)}
-        </section>
-      )}
-
-      <section className="section-heading">
-        <div><span className="eyebrow">LIVE ENVIRONMENT CHECK</span><h2>System overview</h2></div>
-        <span className="muted small">{lastUpdated ? `Updated ${lastUpdated.toLocaleTimeString()}` : "Waiting for API…"}</span>
-      </section>
-
-      <section className="overview-grid">
-        <article className="panel metric-card">
-          <span className="eyebrow">SPRING BOOT API</span>
-          <div className="metric-value"><span className={health?.status === "UP" ? "status-dot good" : "status-dot"} />{health?.status ?? (loading ? "Checking" : "Unavailable")}</div>
-          <p className="muted small">{health?.service ?? "Backend health endpoint"}</p>
-        </article>
-        <article className="panel metric-card">
-          <span className="eyebrow">ENABLED UNDERLYINGS</span>
-          <div className="metric-value">{universe ? enabledCount : "—"}</div>
-          <p className="muted small">Configured instruments available to the platform</p>
-        </article>
-        <article className="panel metric-card">
-          <span className="eyebrow">LIVE ORDER EXECUTION</span>
-          <div className="metric-value disabled-value">{providers?.live_order_execution?.replace(/_/g, " ") ?? "—"}</div>
-          <p className="muted small">Intentionally disabled in this release</p>
-        </article>
-      </section>
-
-      <section className="content-grid">
-        <article className="panel">
-          <div className="panel-heading"><div><span className="eyebrow">MARKET ACCESS</span><h2>Provider readiness</h2></div></div>
-          {providers?.providers.length ? providers.providers.map((provider) => (
-            <div className="data-row" key={provider.provider_id}>
-              <div><strong>{provider.provider_id.replace(/_/g, " ")}</strong><p className="muted small">{provider.enabled ? "Enabled in configuration" : "Not enabled"}</p></div>
-              <div className="row-status"><StatusValue value={provider.readiness} good={provider.can_connect} /><span className="muted tiny">{provider.can_connect ? "Connection available" : provider.credentials_ready ? "Adapter not connected" : "Credentials / setup pending"}</span>{provider.provider_id === "DHAN" && provider.feed?.paper_quote_execution && <span className="muted tiny">Paper quote worker: {provider.feed.paper_quote_execution.status.replace(/_/g, " ")} · {provider.feed.paper_quote_execution.filled_orders ?? 0} fills</span>}</div>
-            </div>
-          )) : <p className="muted">Provider information is unavailable.</p>}
-          <p className="muted footnote">Readiness is configuration metadata; it does not mean a live market-data stream is connected.</p>
-        </article>
-
-        <article className="panel">
-          <div className="panel-heading"><div><span className="eyebrow">CONFIGURATION</span><h2>Instrument universe</h2></div></div>
-          {universe?.underlyings.length ? universe.underlyings.map((item) => (
-            <div className="data-row" key={`${item.exchange}:${item.symbol}`}>
-              <div><strong>{item.symbol}</strong><p className="muted small">{item.display_name} · {item.exchange}</p></div>
-              <StatusValue value={item.enabled ? "ENABLED" : "DISABLED"} good={item.enabled} />
-            </div>
-          )) : <p className="muted">Instrument configuration is unavailable.</p>}
-          <p className="muted footnote">The universe is configuration-driven. Additional underlyings can be enabled without coupling strategy logic to a broker.</p>
-        </article>
-      </section>
-
-      <section className="section-heading roadmap-heading">
-        <div><span className="eyebrow">PLATFORM MODULES</span><h2>Research workflow</h2></div>
-      </section>
-      <section className="module-grid">
-        <article className="panel module-card"><span className="module-number">01</span><h3>Market data</h3><p>CSV validation, historical candle storage and data-quality checks.</p><span className="module-state">API available</span></article>
-        <article className="panel module-card"><span className="module-number">02</span><h3>Indicators &amp; signals</h3><p>EMA, RSI, ATR, session VWAP and configurable multi-timeframe confluence signals.</p><span className="module-state">API available</span></article>
-        <article className="panel module-card"><span className="module-number">03</span><h3>Backtesting</h3><p>Historical simulation with next-candle fills, configurable costs and slippage.</p><span className="module-state">API available</span></article>
-        <article className="panel module-card"><span className="module-number">04</span><h3>Paper trading</h3><p>Simulated orders, risk checks and a persistent trade ledger. No broker orders.</p><span className="module-state">API available</span></article>
-      </section>
-
-      <section className="roadmap-heading"><MarketDataExplorer /></section>
-      <section className="roadmap-heading"><StrategySignalWorkbench /></section>
-      <section className="roadmap-heading"><ConfluenceStrategyWorkbench /></section>
-      <section className="roadmap-heading"><OptionContractSelector /></section>
-      <section className="roadmap-heading"><PaperTradingMonitor /></section>
-
-      <footer><strong>Safety boundary</strong><span>Research and simulation only. Live broker order execution remains disabled.</span></footer>
+  return <div className="terminal-shell">
+    <aside className="sidebar">
+      <div className="brand"><div className="brand-mark">F</div><div><strong>INDIAN F&amp;O</strong><span>ALGO TERMINAL</span></div></div>
+      <div className="sidebar-status"><span className={health?.status === "UP" ? "status-dot good" : "status-dot"} />API {health?.status ?? "CHECKING"}</div>
+      {(["WORKSPACE", "RESEARCH", "TRADING", "CONTROL"] as const).map((group) => <div className="nav-group" key={group}><span className="nav-label">{group}</span>{navigation.filter((item) => item.group === group).map((item) => <button key={item.id} className={activePage === item.id ? "nav-item active" : "nav-item"} onClick={() => setActivePage(item.id)}><span className="nav-icon">{item.icon}</span><span>{item.label}</span></button>)}</div>)}
+      <div className="sidebar-footer"><span className="status-dot" />PAPER MODE ONLY<strong>LIVE ORDERS DISABLED</strong></div>
+    </aside>
+    <main className="terminal-main">
+      <header className="terminal-topbar"><div className="mobile-brand">INDIAN F&amp;O <span>ALGO</span></div><div className="breadcrumb">Workspace <span>/</span> {active.label}</div><div className="topbar-meta"><span className="market-pill"><i /> MARKET DATA STATUS: VERIFYING</span><span className="updated-label">{lastUpdated ? `Updated ${lastUpdated.toLocaleTimeString()}` : "Waiting for API"}</span></div></header>
+      <div className="page-content"><div className="page-title"><div><span className="eyebrow">{active.group} MODULE</span><h1>{active.label}</h1></div><span className="page-index">{String(navigation.findIndex((item) => item.id === activePage) + 1).padStart(2, "0")} <span>/ 12</span></span></div>{renderPage()}</div>
+      <footer className="terminal-footer"><span>INDIAN F&amp;O ALGO</span><span>SIMULATION ENVIRONMENT · LIVE ORDER EXECUTION DISABLED</span></footer>
     </main>
-  );
+  </div>;
 }
