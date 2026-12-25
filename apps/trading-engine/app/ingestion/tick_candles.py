@@ -4,7 +4,8 @@ from datetime import datetime, time, timedelta, timezone
 from decimal import Decimal
 from zoneinfo import ZoneInfo
 
-from app.contracts.market_data import Candle, CandleInterval, DataSource
+from app.contracts.market_data import Candle, CandleInterval, DataSource, Exchange
+from app.market_session import get_exchange_holiday
 from app.contracts.market_tick import MarketTick
 
 
@@ -44,6 +45,7 @@ class TickCandleAggregator:
         self._last_trade_timestamp: dict[str, datetime] = {}
         self.accepted_ticks = 0
         self.out_of_session_ticks = 0
+        self.closed_market_ticks = 0
         self.out_of_order_ticks = 0
         self.incomplete_bars_dropped = 0
 
@@ -97,6 +99,13 @@ class TickCandleAggregator:
         if tick.timestamp.tzinfo is None or tick.timestamp.utcoffset() is None:
             raise ValueError("market tick timestamp must include a timezone")
         local = tick.timestamp.astimezone(INDIA)
+        exchange = tick.instrument_id.split(":", 1)[0].upper()
+        if local.weekday() >= 5 or (
+            exchange == Exchange.NSE.value
+            and get_exchange_holiday(Exchange.NSE, local.date()) is not None
+        ):
+            self.closed_market_ticks += 1
+            return []
         bucket = self._bucket(local)
         if bucket is None:
             if not SESSION_OPEN <= local.time() < SESSION_CLOSE:
@@ -159,6 +168,7 @@ class TickCandleAggregator:
             "open_bars": len(self._current),
             "accepted_ticks": self.accepted_ticks,
             "out_of_session_ticks": self.out_of_session_ticks,
+            "closed_market_ticks": self.closed_market_ticks,
             "out_of_order_ticks": self.out_of_order_ticks,
             "incomplete_bars_dropped": self.incomplete_bars_dropped,
         }
