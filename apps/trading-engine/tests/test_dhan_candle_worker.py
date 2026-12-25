@@ -75,3 +75,60 @@ def test_worker_retries_database_failures_without_losing_pending_bars():
     worker._persist_pending()
     assert worker.status()["pending_candles"] == 0
     assert worker.status()["persisted_candles"] == 1
+
+
+
+def test_worker_uses_bounded_batches_and_keeps_remaining_pending():
+    repository = FakeCandleRepository()
+    worker = DhanCandleIngestionWorker(
+        FakeFeedRunner(),
+        candle_repository=repository,
+        enabled_underlyings=["NIFTY"],
+        intervals=["1m"],
+        batch_size=1,
+    )
+    worker._aggregate(tick(15, "100", 100))
+    worker._aggregate(tick(16, "101", 105))
+    worker._aggregate(tick(17, "102", 110))
+
+    worker._persist_pending()
+    assert len(repository.batches) == 1
+    assert worker.status()["persisted_candles"] == 1
+    assert worker.status()["pending_candles"] == 1
+
+    worker._persist_pending()
+    assert len(repository.batches) == 2
+    assert worker.status()["pending_candles"] == 0
+
+
+def test_worker_applies_exponential_retry_backoff_without_dropping_batch():
+    repository = FakeCandleRepository(fail_first=True)
+    worker = DhanCandleIngestionWorker(
+        FakeFeedRunner(),
+        candle_repository=repository,
+        enabled_underlyings=["NIFTY"],
+        intervals=["1m"],
+    )
+    worker._aggregate(tick(15, "100", 100))
+    worker._aggregate(tick(16, "101", 105))
+
+    worker._persist_pending()
+    assert worker.status()["pending_candles"] == 1
+    assert worker.status()["retry_delay_seconds"] == 2.0
+
+    worker._next_retry_at = 0
+    worker._persist_pending()
+    assert worker.status()["pending_candles"] == 0
+    assert worker.status()["retry_delay_seconds"] == 0
+
+
+def test_worker_rejects_unbounded_pending_configuration():
+    import pytest
+
+    with pytest.raises(ValueError, match="must be positive"):
+        DhanCandleIngestionWorker(
+            FakeFeedRunner(),
+            candle_repository=FakeCandleRepository(),
+            enabled_underlyings=["NIFTY"],
+            max_pending_candles=0,
+        )
