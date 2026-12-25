@@ -138,7 +138,7 @@ def provider_status() -> dict:
                 "enabled": dhan.enabled,
                 "readiness": dhan.readiness,
                 "credentials_ready": dhan.credentials_ready,
-                "can_connect": dhan.credentials_ready,
+                "can_connect": dhan.credentials_ready and dhan.auto_start,
                 "auto_start_enabled": dhan.auto_start,
                 "live_connection_implemented": True,
                 "feed": feed_status,
