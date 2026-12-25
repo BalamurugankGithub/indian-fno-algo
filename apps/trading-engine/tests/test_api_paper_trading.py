@@ -1,4 +1,9 @@
+from datetime import datetime, timezone
+from decimal import Decimal
+
 from fastapi.testclient import TestClient
+
+from app.storage.paper_trading import _calculate_realized_performance
 
 from app.main import app
 
@@ -243,3 +248,52 @@ def test_paper_account_list_returns_service_unavailable_without_database(monkeyp
     response = client.get("/api/v1/paper/accounts")
 
     assert response.status_code == 503
+
+
+
+def test_realized_performance_uses_only_closed_trade_pnl_and_calculates_drawdown():
+    trades = [
+        {"trade_id": "1", "realized_pnl": Decimal("100"), "traded_at": datetime(2026, 12, 21, 4, tzinfo=timezone.utc)},
+        {"trade_id": "2", "realized_pnl": Decimal("-50"), "traded_at": datetime(2026, 12, 21, 5, tzinfo=timezone.utc)},
+        {"trade_id": "3", "realized_pnl": Decimal("25"), "traded_at": datetime(2026, 12, 22, 4, tzinfo=timezone.utc)},
+    ]
+    result = _calculate_realized_performance(Decimal("1000"), trades)
+
+    assert result["closed_trades"] == 3
+    assert result["winning_trades"] == 2
+    assert result["losing_trades"] == 1
+    assert Decimal(result["total_realized_pnl"]) == Decimal("75")
+    assert Decimal(result["profit_factor"]) == Decimal("2.5")
+    assert Decimal(result["max_drawdown"]) == Decimal("50")
+    assert Decimal(result["ending_realized_equity"]) == Decimal("1075")
+    assert len(result["daily_pnl"]) == 2
+
+
+def test_paper_performance_endpoint_returns_paper_only_metrics(monkeypatch):
+    class FakeRepository:
+        def performance_summary(self, account_id):
+            assert account_id == "paper-nifty-research"
+            return {
+                "account_id": account_id,
+                "trade_count": 2,
+                "metrics": {"closed_trades": 1, "total_realized_pnl": "125.00"},
+                "trades": [],
+            }
+
+    monkeypatch.setattr("app.main.PaperTradingRepository", FakeRepository)
+    response = client.get("/api/v1/paper/accounts/paper-nifty-research/performance")
+
+    assert response.status_code == 200
+    assert response.json()["metrics"]["closed_trades"] == 1
+    assert response.json()["metrics"]["total_realized_pnl"] == "125.00"
+
+
+def test_paper_performance_endpoint_returns_404_for_unknown_account(monkeypatch):
+    class FakeRepository:
+        def performance_summary(self, account_id):
+            raise ValueError("Unknown paper account")
+
+    monkeypatch.setattr("app.main.PaperTradingRepository", FakeRepository)
+    response = client.get("/api/v1/paper/accounts/missing/performance")
+
+    assert response.status_code == 404
