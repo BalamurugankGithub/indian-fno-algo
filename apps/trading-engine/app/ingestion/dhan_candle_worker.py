@@ -2,7 +2,7 @@
 from collections import deque
 from datetime import datetime, timezone
 from threading import Event, RLock, Thread
-from time import monotonic
+from time import monotonic, sleep
 
 from app.contracts.market_data import Candle, CandleInterval
 from app.ingestion.tick_candles import TickCandleAggregator
@@ -128,7 +128,7 @@ class DhanCandleIngestionWorker:
                 # bounded feed queue then absorbs a short outage and reports
                 # any overflow rather than allowing unbounded worker memory.
                 if pending_count >= self.max_pending_candles:
-                    self._stop.wait(0.1)
+                    sleep(0.1)
                     continue
 
                 tick = self.feed_runner.get_tick(timeout=0.1 if stopping else 0.25)
