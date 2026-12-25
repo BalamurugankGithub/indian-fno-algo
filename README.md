@@ -208,3 +208,15 @@ BANKNIFTY candles, with optional higher-timeframe confirmation and a cost-aware
 signal backtest. A separate option selector displays canonical ATM/ITM/OTM
 contracts from the registered instrument universe. The paper monitor also
 surfaces open expired-position review items; it does not settle them.
+
+
+## Confluence walk-forward validation
+
+`POST /api/v1/backtests/confluence/walk-forward` accepts a historical candle
+series, non-overlapping training/validation window sizes, and a bounded grid of
+confluence parameter sets. Each fold selects parameters using training net P&L
+(with drawdown as a tie-breaker), freezes those parameters, and evaluates them
+on the following validation window. Validation windows do not overlap, and
+each fold is independently capitalized; the report keeps training metrics
+separate from out-of-sample metrics. This is a rolling research evaluation,
+not an optimizer guarantee or a live trading mode.
