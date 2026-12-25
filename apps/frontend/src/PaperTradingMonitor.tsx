@@ -37,6 +37,22 @@ type ExpiryReview = {
   position_status: string;
 };
 type ExpiryReviewResponse = { count: number; reviews: ExpiryReview[] };
+type PaperTrade = {
+  trade_id: string; contract_id: string; side: string; lots: number; quantity: number;
+  fill_price: string; costs: string; realized_pnl?: string | null; traded_at: string;
+};
+type PnlBucket = { date?: string; week?: string; realized_pnl: string };
+type PaperPerformance = {
+  account_id: string; trade_count: number; trades: PaperTrade[];
+  metrics: {
+    closed_trades: number; winning_trades: number; losing_trades: number; breakeven_trades: number;
+    win_rate_percent: string; total_realized_pnl: string; gross_profit: string; gross_loss: string;
+    profit_factor: string | null; average_win: string | null; average_loss: string | null;
+    max_drawdown: string; max_drawdown_percent: string; ending_realized_equity: string;
+    daily_pnl: PnlBucket[]; weekly_pnl: PnlBucket[];
+  };
+};
+
 
 function money(value: string | number | undefined) {
   if (value === undefined) return "—";
@@ -65,7 +81,7 @@ export default function PaperTradingMonitor() {
   const [account, setAccount] = useState<Account | null>(null);
   const [positions, setPositions] = useState<Position[]>([]);
   const [orders, setOrders] = useState<PaperOrder[]>([]);
-  const [expiryReviews, setExpiryReviews] = useState<ExpiryReview[]>([]);
+  const [expiryReviews, setExpiryReviews] = useState<ExpiryReview[]>([]);\n  const [performance, setPerformance] = useState<PaperPerformance | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [updatedAt, setUpdatedAt] = useState<Date | null>(null);
@@ -158,19 +174,19 @@ export default function PaperTradingMonitor() {
     if (!id) { setError("Enter your paper account ID to load its ledger."); return; }
     setLoading(true); setError("");
     try {
-      const [summary, positionResult, orderResult, expiryReviewResult] = await Promise.all([
+      const [summary, positionResult, orderResult, expiryReviewResult, performanceResult] = await Promise.all([
         request<Account>(`/api/v1/paper/accounts/${encodeURIComponent(id)}`),
         request<PositionResponse>(`/api/v1/paper/accounts/${encodeURIComponent(id)}/positions?open_only=true`),
         request<OrderResponse>(`/api/v1/paper/accounts/${encodeURIComponent(id)}/orders`),
-        request<ExpiryReviewResponse>(`/api/v1/paper/expiry-reviews?account_id=${encodeURIComponent(id)}&open_only=true`),
+        request<ExpiryReviewResponse>(`/api/v1/paper/expiry-reviews?account_id=${encodeURIComponent(id)}&open_only=true`),\n        request<PaperPerformance>(`/api/v1/paper/accounts/${encodeURIComponent(id)}/performance`),
       ]);
       setAccount(summary);
       setPositions(positionResult.positions);
       setOrders(orderResult.orders);
-      setExpiryReviews(expiryReviewResult.reviews);
+      setExpiryReviews(expiryReviewResult.reviews);\n      setPerformance(performanceResult);
       setUpdatedAt(new Date());
     } catch (err) {
-      setAccount(null); setPositions([]); setOrders([]); setExpiryReviews([]);
+      setAccount(null); setPositions([]); setOrders([]); setExpiryReviews([]); setPerformance(null);
       setError(err instanceof Error ? err.message : "Unable to load paper account.");
     } finally { setLoading(false); }
   }
@@ -222,6 +238,35 @@ export default function PaperTradingMonitor() {
             <div><span className="eyebrow">OPEN POSITIONS</span><strong>{account.open_positions}</strong></div>
             <div><span className="eyebrow">TOTAL ORDERS</span><strong>{account.total_orders}</strong></div>
           </div>
+          {performance && (
+            <div className="paper-subsection paper-performance">
+              <div className="panel-heading"><div><span className="eyebrow">CLOSED-TRADE ANALYTICS</span><h3>Paper account performance</h3></div><span className="muted tiny">{performance.metrics.closed_trades} closed trades</span></div>
+              <p className="muted small">Realized results use completed SELL ledger rows only. Entry rows are excluded; fees and entry slippage are already reflected in net realized P&amp;L. Drawdown is measured on realized equity from starting capital and excludes open-position mark-to-market.</p>
+              <div className="paper-stats">
+                <div><span className="eyebrow">TOTAL REALIZED P&amp;L</span><strong className={Number(performance.metrics.total_realized_pnl) >= 0 ? "up" : "down"}>{money(performance.metrics.total_realized_pnl)}</strong></div>
+                <div><span className="eyebrow">WIN RATE</span><strong>{Number(performance.metrics.win_rate_percent).toFixed(1)}%</strong></div>
+                <div><span className="eyebrow">PROFIT FACTOR</span><strong>{performance.metrics.profit_factor === "INF" ? "∞" : performance.metrics.profit_factor ?? "—"}</strong></div>
+                <div><span className="eyebrow">MAX REALIZED DRAWDOWN</span><strong>{money(performance.metrics.max_drawdown)} ({Number(performance.metrics.max_drawdown_percent).toFixed(2)}%)</strong></div>
+                <div><span className="eyebrow">AVERAGE WIN</span><strong>{money(performance.metrics.average_win ?? undefined)}</strong></div>
+                <div><span className="eyebrow">AVERAGE LOSS</span><strong>{money(performance.metrics.average_loss ?? undefined)}</strong></div>
+              </div>
+              <div className="paper-performance-grids">
+                <div><h4>Daily realized P&amp;L</h4><div className="table-scroll"><table className="data-table paper-table"><thead><tr><th>India date</th><th>Net P&amp;L</th></tr></thead><tbody>
+                  {performance.metrics.daily_pnl.map(row => <tr key={row.date}><td>{row.date}</td><td className={Number(row.realized_pnl) >= 0 ? "up" : "down"}>{money(row.realized_pnl)}</td></tr>)}
+                  {performance.metrics.daily_pnl.length === 0 && <tr><td colSpan={2} className="empty-cell">No closed trades yet.</td></tr>}
+                </tbody></table></div></div>
+                <div><h4>Weekly realized P&amp;L</h4><div className="table-scroll"><table className="data-table paper-table"><thead><tr><th>ISO week</th><th>Net P&amp;L</th></tr></thead><tbody>
+                  {performance.metrics.weekly_pnl.map(row => <tr key={row.week}><td>{row.week}</td><td className={Number(row.realized_pnl) >= 0 ? "up" : "down"}>{money(row.realized_pnl)}</td></tr>)}
+                  {performance.metrics.weekly_pnl.length === 0 && <tr><td colSpan={2} className="empty-cell">No closed trades yet.</td></tr>}
+                </tbody></table></div></div>
+              </div>
+              <h4>Trade history</h4>
+              <div className="table-scroll"><table className="data-table paper-table"><thead><tr><th>Time</th><th>Contract</th><th>Side</th><th>Lots</th><th>Fill</th><th>Costs</th><th>Realized P&amp;L</th></tr></thead><tbody>
+                {performance.trades.map(trade => <tr key={trade.trade_id}><td>{dateTime(trade.traded_at)}</td><td>{trade.contract_id}</td><td>{trade.side}</td><td>{trade.lots}</td><td>{money(trade.fill_price)}</td><td>{money(trade.costs)}</td><td className={trade.realized_pnl == null ? "" : Number(trade.realized_pnl) >= 0 ? "up" : "down"}>{trade.realized_pnl == null ? "—" : money(trade.realized_pnl)}</td></tr>)}
+                {performance.trades.length === 0 && <tr><td colSpan={7} className="empty-cell">No paper trades recorded for this account.</td></tr>}
+              </tbody></table></div>
+            </div>
+          )}
           <div className="paper-subsection quote-execution-settings">
             <div className="panel-heading">
               <div><span className="eyebrow">LIVE-DATA PAPER MODE</span><h3>Quote-driven paper execution</h3></div>
