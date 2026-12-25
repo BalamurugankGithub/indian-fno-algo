@@ -12,6 +12,8 @@ class MarketTick(BaseModel):
     instrument_id: str = Field(min_length=1, max_length=100)
     timestamp: datetime
     last_price: Decimal = Field(gt=0)
+    bid_price: Decimal | None = Field(default=None, gt=0)
+    ask_price: Decimal | None = Field(default=None, gt=0)
     last_quantity: int | None = Field(default=None, ge=0)
     cumulative_volume: int | None = Field(default=None, ge=0)
     open: Decimal | None = Field(default=None, gt=0)
@@ -25,6 +27,12 @@ class MarketTick(BaseModel):
     def validate_snapshot(self):
         if self.timestamp.tzinfo is None or self.timestamp.utcoffset() is None:
             raise ValueError("timestamp must include a timezone")
+
+        if (self.bid_price is None) != (self.ask_price is None):
+            raise ValueError("bid_price and ask_price must be provided together")
+        if self.bid_price is not None and self.ask_price is not None:
+            if self.bid_price > self.ask_price:
+                raise ValueError("bid_price cannot exceed ask_price")
 
         ohlc = (self.open, self.high, self.low, self.close)
         if any(value is not None for value in ohlc):
