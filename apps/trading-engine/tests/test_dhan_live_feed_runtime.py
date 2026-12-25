@@ -148,3 +148,26 @@ def test_live_feed_runner_redacts_credentials_from_errors():
     assert "secret-token" not in status["last_error"]
     assert "client-123" not in status["last_error"]
     assert status["credentials_exposed"] is False
+
+
+
+def test_live_feed_runner_tracks_sdk_reconnect_callbacks():
+    runner = DhanMarketFeedRunner(settings=ready_settings(), feed_factory=FakeFeed)
+    runner._on_connect(None)
+    runner._on_close(None)
+    assert runner.status()["status"] == "DISCONNECTED"
+
+    # DhanHQ's SDK invokes on_connect again after its receive loop reconnects.
+    runner._on_connect(None)
+    status = runner.status()
+    assert status["status"] == "CONNECTED"
+    assert status["connection_count"] == 2
+    assert status["reconnect_count"] == 1
+
+
+def test_live_feed_runner_does_not_count_initial_connection_as_reconnect():
+    runner = DhanMarketFeedRunner(settings=ready_settings(), feed_factory=FakeFeed)
+    runner._on_connect(None)
+    status = runner.status()
+    assert status["connection_count"] == 1
+    assert status["reconnect_count"] == 0
