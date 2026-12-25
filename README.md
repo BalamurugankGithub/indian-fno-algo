@@ -107,7 +107,7 @@ A common `MarketDataProvider` interface and PostgreSQL historical replay adapter
 
 ## Dhan market-data adapter readiness
 
-Dhan is the first candidate live-data adapter, but it is disabled by default because no Data API subscription or credentials are active. The current release adds a readiness endpoint and provider-ID mapping schema; it does not open a live WebSocket. The account holder must activate the Dhan Data API and configure secrets locally before live-feed implementation can be enabled. See [Dhan adapter readiness](docs/architecture/dhan-market-data-adapter.md).
+Dhan's v2 WebSocket market-data runtime is implemented but disabled by default. Enabling it requires an active Data API subscription, credentials, explicit environment flags and operator-verified instrument mappings. The feed subscribes in Full mode for top-of-book bid/ask prices and quantities; live connectivity has not yet been tested with the account holder's subscription. Quote snapshots are kept separate from the candle-ingestion queue. This is market-data plumbing only: live paper execution is not yet implemented, and live broker orders remain disabled. See [Dhan adapter readiness](docs/architecture/dhan-market-data-adapter.md).
 
 
 ## Expired derivative contract lifecycle
