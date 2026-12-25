@@ -17,6 +17,7 @@ from app.contracts.market_data_replay import PaperMarketDataReplayRequest
 from app.providers.replay import PostgresCandleReplayProvider
 from app.providers.registry import MarketDataProviderRegistry
 from app.providers.dhan import DhanSettings
+from app.providers.dhan_live_feed import DhanMarketFeedRunner
 from app.contracts.backtesting import BacktestRequest, ConfluenceBacktestRequest, ConfluenceWalkForwardRequest
 from app.contracts.derivative_backtesting import DerivativeBacktestRequest, ConfluenceDerivativeBacktestRequest
 from app.contracts.strategy_signals import StrategySignalRequest, ConfluenceStrategyRequest
@@ -65,6 +66,21 @@ class ProviderInstrumentRevocationRequest(BaseModel):
 async def lifespan(app: FastAPI):
     """Start independently configurable reference-data maintenance tasks."""
     tasks = []
+    feed_runner = None
+    dhan_settings = DhanSettings.from_env()
+    if dhan_settings.auto_start:
+        feed_runner = DhanMarketFeedRunner(settings=dhan_settings)
+        try:
+            await asyncio.to_thread(feed_runner.start)
+        except Exception as exc:
+            message = str(exc)
+            if dhan_settings.access_token:
+                message = message.replace(dhan_settings.access_token, "[REDACTED]")
+            if dhan_settings.client_id:
+                message = message.replace(dhan_settings.client_id, "[REDACTED]")
+            app.state.dhan_feed_start_error = message[:500]
+    app.state.dhan_feed_runner = feed_runner
+
     contract_enabled = os.getenv(
         "CONTRACT_LIFECYCLE_AUTO_MAINTENANCE_ENABLED", "false"
     ).strip().lower()
@@ -82,6 +98,8 @@ async def lifespan(app: FastAPI):
             task.cancel()
         if tasks:
             await asyncio.gather(*tasks, return_exceptions=True)
+        if feed_runner is not None:
+            await asyncio.to_thread(feed_runner.stop)
 
 
 app = FastAPI(
@@ -96,6 +114,20 @@ app = FastAPI(
 def provider_status() -> dict:
     """Expose non-secret readiness for configured market-data providers."""
     dhan = DhanSettings.from_env()
+    runner = getattr(app.state, "dhan_feed_runner", None)
+    feed_status = (
+        runner.status() if runner is not None else {
+            "provider_id": "DHAN",
+            "status": "AUTO_START_DISABLED" if not dhan.auto_start else dhan.readiness,
+            "readiness": dhan.readiness,
+            "auto_start_enabled": dhan.auto_start,
+            "credentials_exposed": False,
+            "order_execution": "DISABLED",
+        }
+    )
+    start_error = getattr(app.state, "dhan_feed_start_error", None)
+    if start_error:
+        feed_status["startup_error"] = start_error
     return {
         "providers": [
             {
@@ -103,8 +135,10 @@ def provider_status() -> dict:
                 "enabled": dhan.enabled,
                 "readiness": dhan.readiness,
                 "credentials_ready": dhan.credentials_ready,
-                "can_connect": False,
-                "live_connection_implemented": False,
+                "can_connect": dhan.credentials_ready,
+                "auto_start_enabled": dhan.auto_start,
+                "live_connection_implemented": True,
+                "feed": feed_status,
             },
             {
                 "provider_id": "POSTGRES_REPLAY",
