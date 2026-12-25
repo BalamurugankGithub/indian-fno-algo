@@ -1,5 +1,8 @@
 from datetime import datetime, timedelta
+import hmac
+import os
 from zoneinfo import ZoneInfo
+from pydantic import BaseModel, Field
 from decimal import Decimal
 
 import psycopg
@@ -36,6 +39,12 @@ from app.ingestion.dhan_instrument_master import fetch_dhan_instrument_master, D
 from app.storage.postgres_candles import PostgresCandleRepository
 from app.storage.paper_trading import PaperTradingRepository
 from app.universe import get_enabled_underlyings, load_universe
+
+class ProviderInstrumentReviewRequest(BaseModel):
+    row_numbers: list[int] = Field(min_length=1, max_length=5000)
+    rationale: str = Field(min_length=10, max_length=1000)
+    acknowledge_unsigned_source: bool = False
+
 
 app = FastAPI(
     title="Indian F&O Quant Engine",
@@ -340,6 +349,45 @@ def get_provider_instrument_master_import(import_id: str) -> dict:
     result["verification_performed"] = False
     return result
 
+
+
+@app.post("/api/v1/provider-instrument-masters/{import_id}/verify")
+def verify_provider_instrument_master_rows(
+    import_id: str,
+    review: ProviderInstrumentReviewRequest,
+    request: Request,
+) -> dict:
+    """Approve selected exact contract matches behind a deny-by-default operator token."""
+    from uuid import UUID
+    try:
+        parsed_id = UUID(import_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail="import_id must be a UUID") from exc
+    expected_token = os.getenv("INSTRUMENT_MASTER_REVIEW_TOKEN", "")
+    supplied_token = request.headers.get("x-review-token", "")
+    if not expected_token or not supplied_token or not hmac.compare_digest(expected_token, supplied_token):
+        raise HTTPException(status_code=503 if not expected_token else 403,
+                            detail="Instrument-master review is not configured or reviewer authentication failed")
+    reviewed_by = request.headers.get("x-reviewed-by", "").strip()
+    if not reviewed_by or len(reviewed_by) > 120:
+        raise HTTPException(status_code=422, detail="X-Reviewed-By header is required (max 120 characters)")
+    try:
+        return ProviderInstrumentMasterRepository().verify_reconciled_rows(
+            import_id=parsed_id,
+            row_numbers=review.row_numbers,
+            reviewed_by=reviewed_by,
+            rationale=review.rationale,
+            acknowledge_unsigned_source=review.acknowledge_unsigned_source,
+            enabled_underlyings={item.symbol for item in get_enabled_underlyings()},
+        )
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except psycopg.Error as exc:
+        raise HTTPException(status_code=409, detail="Verification transaction failed; no mappings were activated") from exc
 
 
 @app.get("/api/v1/provider-instrument-masters/{import_id}/reconciliation")

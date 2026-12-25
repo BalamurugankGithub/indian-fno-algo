@@ -84,6 +84,167 @@ class ProviderInstrumentMasterRepository:
             ).fetchone()
         return dict(row) if row else None
 
+    def verify_reconciled_rows(
+        self,
+        *,
+        import_id: UUID,
+        row_numbers: list[int],
+        reviewed_by: str,
+        rationale: str,
+        acknowledge_unsigned_source: bool,
+        enabled_underlyings: set[str],
+    ) -> dict[str, Any]:
+        """Atomically approve selected exact matches and retain an immutable audit trail."""
+        from datetime import datetime, timedelta, timezone
+        from app.ingestion.contract_reconciliation import reconcile_provider_contracts
+
+        if not acknowledge_unsigned_source:
+            raise ValueError("Explicit acknowledgement of the unsigned source is required")
+        if not row_numbers or len(row_numbers) != len(set(row_numbers)):
+            raise ValueError("row_numbers must be a non-empty list without duplicates")
+        if any(number < 2 for number in row_numbers):
+            raise ValueError("row_numbers must refer to CSV data rows (>= 2)")
+        if not reviewed_by.strip() or not rationale.strip():
+            raise ValueError("reviewed_by and rationale are required")
+
+        with psycopg.connect(self.database_url, row_factory=dict_row) as connection:
+            with connection.transaction():
+                imported = connection.execute(
+                    """
+                    SELECT import_id, provider_id, source_uri, source_sha256,
+                           imported_at, status
+                    FROM provider_instrument_master_imports
+                    WHERE import_id = %s
+                    FOR UPDATE
+                    """,
+                    (import_id,),
+                ).fetchone()
+                if imported is None:
+                    raise LookupError("Provider instrument-master import not found")
+                if imported["status"] != "PENDING_REVIEW":
+                    raise ValueError("Only PENDING_REVIEW imports can be verified")
+                if imported["imported_at"] < datetime.now(timezone.utc) - timedelta(hours=24):
+                    raise ValueError("Import is older than the 24-hour review window; refresh the master")
+                if imported["provider_id"] != "DHAN":
+                    raise ValueError("No approved verification policy exists for this provider")
+                if not (imported["source_uri"] or "").startswith("https://images.dhan.co/"):
+                    raise ValueError("Dhan source URI is not on the official HTTPS host")
+
+                provider_rows = connection.execute(
+                    """
+                    SELECT row_number, exchange_segment, provider_security_id,
+                           trading_symbol, underlying_symbol, expiry_date,
+                           strike_price, option_type, lot_size, tick_size
+                    FROM provider_instrument_master_rows
+                    WHERE import_id = %s
+                    ORDER BY row_number
+                    """,
+                    (import_id,),
+                ).fetchall()
+                canonical_rows = connection.execute(
+                    """
+                    SELECT instrument_id, exchange, underlying_symbol,
+                           instrument_type, expiry_date, strike_price,
+                           option_type, lot_size, tick_size
+                    FROM instruments
+                    WHERE segment = 'DERIVATIVES'
+                      AND is_active = TRUE
+                      AND underlying_symbol = ANY(%s)
+                    ORDER BY instrument_id
+                    """,
+                    (sorted(enabled_underlyings),),
+                ).fetchall()
+                preview = reconcile_provider_contracts(
+                    [dict(row) for row in provider_rows],
+                    [dict(row) for row in canonical_rows],
+                    enabled_underlyings,
+                )
+                by_number = {row["row_number"]: row for row in preview["rows"]}
+                missing = sorted(set(row_numbers) - set(by_number))
+                if missing:
+                    raise ValueError(f"Unknown staged row numbers: {missing}")
+                selected = [by_number[number] for number in row_numbers]
+                unresolved = [row["row_number"] for row in selected if row["status"] != "MATCHED"]
+                if unresolved:
+                    raise ValueError(f"Only exact, unambiguous MATCHED rows can be approved: {unresolved}")
+
+                approved = []
+                for candidate in selected:
+                    staged = next(row for row in provider_rows if row["row_number"] == candidate["row_number"])
+                    old = connection.execute(
+                        """
+                        SELECT provider_id, instrument_id, exchange_segment,
+                               provider_security_id, is_active, verified_at
+                        FROM provider_instrument_mappings
+                        WHERE provider_id = %s AND instrument_id = %s
+                        FOR UPDATE
+                        """,
+                        (imported["provider_id"], candidate["candidate_instrument_id"]),
+                    ).fetchone()
+                    saved = connection.execute(
+                        """
+                        INSERT INTO provider_instrument_mappings (
+                            provider_id, instrument_id, exchange_segment,
+                            provider_security_id, is_active, verified_at
+                        ) VALUES (%s, %s, %s, %s, TRUE, NOW())
+                        ON CONFLICT (provider_id, instrument_id) DO UPDATE SET
+                            exchange_segment = EXCLUDED.exchange_segment,
+                            provider_security_id = EXCLUDED.provider_security_id,
+                            is_active = TRUE,
+                            verified_at = NOW(),
+                            updated_at = NOW()
+                        RETURNING provider_id, instrument_id, exchange_segment,
+                                  provider_security_id, is_active, verified_at
+                        """,
+                        (
+                            imported["provider_id"], candidate["candidate_instrument_id"],
+                            staged["exchange_segment"], staged["provider_security_id"],
+                        ),
+                    ).fetchone()
+                    action = "REVERIFIED" if old and old["verified_at"] is not None else "VERIFIED"
+                    connection.execute(
+                        """
+                        INSERT INTO provider_instrument_mapping_audit (
+                            provider_id, instrument_id, import_id, source_sha256,
+                            row_number, action, reviewed_by, rationale,
+                            trust_status, verification_method, old_mapping, new_mapping
+                        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s,
+                                  'OFFICIAL_HTTPS_UNSIGNED', 'OPERATOR_REVIEW',
+                                  %s::jsonb, %s::jsonb)
+                        """,
+                        (
+                            imported["provider_id"], candidate["candidate_instrument_id"],
+                            import_id, imported["source_sha256"], candidate["row_number"],
+                            action, reviewed_by.strip(), rationale.strip(),
+                            json.dumps(dict(old), default=str) if old else None,
+                            json.dumps(dict(saved), default=str),
+                        ),
+                    )
+                    approved.append({
+                        "row_number": candidate["row_number"],
+                        "instrument_id": candidate["candidate_instrument_id"],
+                        "provider_security_id": staged["provider_security_id"],
+                        "action": action,
+                    })
+                connection.execute(
+                    """
+                    UPDATE provider_instrument_master_imports
+                    SET status = 'REVIEWED'
+                    WHERE import_id = %s
+                    """,
+                    (import_id,),
+                )
+        return {
+            "status": "VERIFIED",
+            "import_id": str(import_id),
+            "provider_id": imported["provider_id"],
+            "approved_rows": approved,
+            "trust_status": "OFFICIAL_HTTPS_UNSIGNED",
+            "verification_method": "OPERATOR_REVIEW",
+            "reviewed_by": reviewed_by.strip(),
+            "verification_performed": True,
+        }
+
     def preview_reconciliation(self, import_id: UUID, enabled_underlyings: set[str]) -> dict[str, Any] | None:
         """Compare staged derivative rows with canonical contracts without mutation."""
         from app.ingestion.contract_reconciliation import reconcile_provider_contracts
@@ -117,6 +278,7 @@ class ProviderInstrumentMasterRepository:
                        option_type, lot_size, tick_size
                 FROM instruments
                 WHERE segment = 'DERIVATIVES'
+                  AND is_active = TRUE
                   AND underlying_symbol = ANY(%s)
                 ORDER BY instrument_id
                 """,
