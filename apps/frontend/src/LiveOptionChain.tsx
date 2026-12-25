@@ -96,29 +96,33 @@ export default function LiveOptionChain() {
     }
   }, [underlying, expiry]);
 
-  useEffect(() => {
+  const subscribeChain = useCallback(async () => {
     if (!expiry) return;
-    let active = true;
     setLoading(true);
     setChain(null);
     setError("");
     setStatus("SUBSCRIBING");
-    void request<SubscribeResponse>("/api/v1/market-data/option-chain/subscribe", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ underlying, expiry_date: expiry, strikes_each_side: 5 }),
-    }).then(result => {
-      if (!active) return;
+    try {
+      const result = await request<SubscribeResponse>("/api/v1/market-data/option-chain/subscribe", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ underlying, expiry_date: expiry, strikes_each_side: 5 }),
+      });
       setSpot(result.spot_price);
       setStatus("SUBSCRIBED");
-      return refreshChain();
-    }).catch(err => {
-      if (!active) return;
+      await refreshChain();
+    } catch (err) {
       setStatus("WAITING FOR FEED");
       setError(err instanceof Error ? err.message : "Unable to subscribe to the selected option chain");
-    }).finally(() => { if (active) setLoading(false); });
-    return () => { active = false; };
+    } finally {
+      setLoading(false);
+    }
   }, [underlying, expiry, refreshChain]);
+
+  useEffect(() => {
+    if (!expiry) return;
+    void subscribeChain();
+  }, [expiry, subscribeChain]);
 
   useEffect(() => {
     if (!expiry || status !== "SUBSCRIBED") return;
@@ -153,6 +157,7 @@ export default function LiveOptionChain() {
       <div className="live-chain-spot"><span>LIVE SPOT</span><strong>₹{spot}</strong></div>
       <div className="live-chain-spot"><span>STRIKES</span><strong>±5 around ATM</strong></div>
       <div className="live-chain-spot"><span>LAST UPDATE</span><strong>{updated?.toLocaleTimeString("en-IN") ?? "—"}</strong></div>
+      <button className="refresh-button" onClick={() => void subscribeChain()} disabled={!expiry || loading}>{loading ? "Subscribing…" : "Subscribe / Retry"}</button>
     </div>
     {error && <div className="notice" role="alert">{error}</div>}
     {!expiries.length && !error && <div className="terminal-panel live-chain-empty">No active canonical option contracts are available for this underlying.</div>}
