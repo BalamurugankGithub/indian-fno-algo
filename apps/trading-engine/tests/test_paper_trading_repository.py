@@ -887,3 +887,24 @@ def test_paper_candle_processing_rejects_official_nse_fo_holidays(repository):
     })
     with pytest.raises(ValueError, match="NSE F&O market is closed"):
         repository.process_candle(ACCOUNT_ID, holiday_candle, get_enabled_underlyings())
+
+
+@pytest.mark.parametrize(
+    "received_at, expected_reason",
+    [
+        (datetime(2027, 1, 26, 3, 45, tzinfo=timezone.utc), "NSE F&O market is closed"),
+        (datetime(2027, 10, 29, 3, 45, tzinfo=timezone.utc), "Muhurat special session is not supported"),
+    ],
+)
+def test_quote_processor_rejects_nse_fo_holidays_and_unsupported_special_sessions(
+    repository, received_at, expected_reason
+):
+    enabled = get_enabled_underlyings()
+    repository.set_quote_execution_enabled(ACCOUNT_ID, True)
+    with pytest.raises(ValueError, match=expected_reason):
+        repository.process_quote(
+            ACCOUNT_ID,
+            quote_tick(received_at),
+            enabled,
+            observed_at=received_at,
+        )
