@@ -82,7 +82,8 @@ class DhanCandleIngestionWorker:
         if tick.received_at is not None:
             received_at = tick.received_at.astimezone(timezone.utc)
             if tick.timestamp < received_at - self.MAX_LAST_TRADE_AGE:
-                self._stale_trade_ticks += 1
+                with self._lock:
+                    self._stale_trade_ticks += 1
                 return
         for aggregator in self.aggregators.values():
             self._pending.extend(aggregator.on_tick(tick))
