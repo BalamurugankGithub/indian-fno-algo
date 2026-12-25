@@ -2,7 +2,7 @@
 from collections import deque
 from datetime import datetime, timezone
 from threading import Event, RLock, Thread
-from time import monotonic
+from time import monotonic, sleep
 
 from app.contracts.market_data import Candle, CandleInterval
 from app.ingestion.tick_candles import TickCandleAggregator
@@ -20,6 +20,10 @@ class DhanCandleIngestionWorker:
         CandleInterval.ONE_HOUR,
         CandleInterval.ONE_DAY,
     )
+    DEFAULT_MAX_PENDING_CANDLES = 20000
+    DEFAULT_BATCH_SIZE = 500
+    INITIAL_RETRY_SECONDS = 1.0
+    MAX_RETRY_SECONDS = 30.0
 
     def __init__(
         self,
@@ -28,20 +32,24 @@ class DhanCandleIngestionWorker:
         candle_repository: PostgresCandleRepository | None = None,
         enabled_underlyings=None,
         intervals=None,
+        max_pending_candles: int = DEFAULT_MAX_PENDING_CANDLES,
+        batch_size: int = DEFAULT_BATCH_SIZE,
     ) -> None:
+        if max_pending_candles < 1 or batch_size < 1:
+            raise ValueError("pending capacity and batch size must be positive")
         self.feed_runner = feed_runner
         self.candle_repository = candle_repository or PostgresCandleRepository()
         self.enabled_underlyings = list(
             enabled_underlyings if enabled_underlyings is not None else get_enabled_underlyings()
         )
-        normalized_intervals = (
-            self.DEFAULT_INTERVALS if intervals is None else intervals
-        )
+        normalized_intervals = self.DEFAULT_INTERVALS if intervals is None else intervals
         self.aggregators = {
             CandleInterval(interval): TickCandleAggregator(interval)
             for interval in normalized_intervals
         }
         self._pending: deque[Candle] = deque()
+        self.max_pending_candles = max_pending_candles
+        self.batch_size = batch_size
         self._stop = Event()
         self._thread: Thread | None = None
         self._lock = RLock()
@@ -51,12 +59,15 @@ class DhanCandleIngestionWorker:
         self._rejected_candles = 0
         self._last_error: str | None = None
         self._next_retry_at = 0.0
+        self._retry_delay = self.INITIAL_RETRY_SECONDS
+        self._shutdown_deadline: float | None = None
 
     def start(self) -> bool:
         with self._lock:
             if self._thread is not None and self._thread.is_alive():
                 return True
             self._stop.clear()
+            self._shutdown_deadline = None
             self._status = "RUNNING"
             self._thread = Thread(target=self._run, name="dhan-candle-ingestion", daemon=True)
             self._thread.start()
@@ -73,58 +84,83 @@ class DhanCandleIngestionWorker:
     def _persist_pending(self) -> None:
         if not self._pending or monotonic() < self._next_retry_at:
             return
-        batch = list(self._pending)
+        batch = list(self._pending)[: self.batch_size]
         try:
-            result = self.candle_repository.save_candles(
-                batch, self.enabled_underlyings
-            )
+            result = self.candle_repository.save_candles(batch, self.enabled_underlyings)
         except ValueError:
             with self._lock:
                 self._rejected_candles += len(batch)
                 self._last_error = "candle validation rejected a normalized batch"
-            self._pending.clear()
+                for _ in batch:
+                    self._pending.popleft()
             return
         except Exception as exc:
             with self._lock:
                 self._failed_batches += 1
                 self._last_error = f"candle persistence failed: {type(exc).__name__}"
-                self._next_retry_at = monotonic() + 1.0
+                self._next_retry_at = monotonic() + self._retry_delay
+                self._retry_delay = min(self._retry_delay * 2, self.MAX_RETRY_SECONDS)
             return
-        self._pending.clear()
+
         with self._lock:
+            for _ in batch:
+                self._pending.popleft()
             self._persisted_candles += result.get("inserted_rows", 0)
             self._last_error = None
             self._next_retry_at = 0.0
+            self._retry_delay = self.INITIAL_RETRY_SECONDS
 
     def _run(self) -> None:
         try:
             while True:
-                tick = self.feed_runner.get_tick(
-                    timeout=0 if self._stop.is_set() else 0.25
-                )
+                stopping = self._stop.is_set()
+                if stopping and self._shutdown_deadline is not None:
+                    if monotonic() >= self._shutdown_deadline:
+                        break
+
+                self._persist_pending()
+                with self._lock:
+                    pending_count = len(self._pending)
+                if stopping and pending_count == 0:
+                    break
+
+                # Apply backpressure before reading more ticks. The upstream
+                # bounded feed queue then absorbs a short outage and reports
+                # any overflow rather than allowing unbounded worker memory.
+                if pending_count >= self.max_pending_candles:
+                    sleep(0.1)
+                    continue
+
+                tick = self.feed_runner.get_tick(timeout=0.1 if stopping else 0.25)
                 if tick is not None:
                     self._aggregate(tick)
                     self._flush_closed_bars(datetime.now(timezone.utc))
-                    self._persist_pending()
-                    continue
-                if self._stop.is_set():
-                    break
-                self._flush_closed_bars(datetime.now(timezone.utc))
-                self._persist_pending()
+                elif not stopping:
+                    self._flush_closed_bars(datetime.now(timezone.utc))
+
+            # Finalize any bars that actually closed by shutdown time. Never
+            # force-close a still-open candle using an artificial timestamp.
             self._flush_closed_bars(datetime.now(timezone.utc))
             self._persist_pending()
         finally:
             with self._lock:
-                if self._status != "STOPPED":
-                    self._status = "STOPPED"
+                self._status = "STOPPED" if not self._pending else "STOPPED_WITH_PENDING"
 
     def stop(self, timeout: float = 5.0) -> None:
         self._stop.set()
-        thread = self._thread
-        if thread is not None and thread.is_alive():
-            thread.join(timeout=timeout)
         with self._lock:
-            self._status = "STOPPED"
+            self._shutdown_deadline = monotonic() + max(0.0, timeout)
+            thread = self._thread
+            self._status = "STOPPING"
+        if thread is not None and thread.is_alive():
+            thread.join(timeout=max(0.0, timeout))
+        with self._lock:
+            if thread is not None and thread.is_alive():
+                self._status = "STOPPING"
+            elif self._pending:
+                self._status = "STOPPED_WITH_PENDING"
+            else:
+                self._status = "STOPPED"
 
     def status(self) -> dict:
         with self._lock:
@@ -136,7 +172,11 @@ class DhanCandleIngestionWorker:
                 },
                 "persisted_candles": self._persisted_candles,
                 "pending_candles": len(self._pending),
+                "pending_capacity": self.max_pending_candles,
+                "batch_size": self.batch_size,
                 "failed_batches": self._failed_batches,
                 "rejected_candles": self._rejected_candles,
+                "retry_delay_seconds": self._retry_delay if self._pending else 0,
                 "last_error": self._last_error,
             }
+        
