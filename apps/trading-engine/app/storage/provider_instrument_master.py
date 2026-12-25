@@ -245,6 +245,84 @@ class ProviderInstrumentMasterRepository:
             "verification_performed": True,
         }
 
+
+    def revoke_mapping(
+        self,
+        *,
+        provider_id: str,
+        instrument_id: str,
+        reviewed_by: str,
+        rationale: str,
+    ) -> dict[str, Any]:
+        """Disable a verified mapping and append a linked revocation audit event."""
+        if not reviewed_by.strip() or not rationale.strip():
+            raise ValueError("reviewed_by and rationale are required")
+        with psycopg.connect(self.database_url, row_factory=dict_row) as connection:
+            with connection.transaction():
+                mapping = connection.execute(
+                    """
+                    SELECT provider_id, instrument_id, exchange_segment,
+                           provider_security_id, is_active, verified_at
+                    FROM provider_instrument_mappings
+                    WHERE provider_id = %s AND instrument_id = %s
+                    FOR UPDATE
+                    """,
+                    (provider_id, instrument_id),
+                ).fetchone()
+                if mapping is None:
+                    raise LookupError("Provider instrument mapping not found")
+                if not mapping["is_active"] or mapping["verified_at"] is None:
+                    raise ValueError("Only active verified mappings can be revoked")
+                source = connection.execute(
+                    """
+                    SELECT a.import_id, a.source_sha256, a.row_number
+                    FROM provider_instrument_mapping_audit a
+                    WHERE a.provider_id = %s AND a.instrument_id = %s
+                      AND a.action IN ('VERIFIED', 'REVERIFIED')
+                    ORDER BY a.reviewed_at DESC, a.audit_id DESC
+                    LIMIT 1
+                    FOR SHARE
+                    """,
+                    (provider_id, instrument_id),
+                ).fetchone()
+                if source is None:
+                    raise ValueError("Verified mapping has no originating review audit; manual reconciliation required")
+                disabled = connection.execute(
+                    """
+                    UPDATE provider_instrument_mappings
+                    SET is_active = FALSE, updated_at = NOW()
+                    WHERE provider_id = %s AND instrument_id = %s
+                    RETURNING provider_id, instrument_id, exchange_segment,
+                              provider_security_id, is_active, verified_at
+                    """,
+                    (provider_id, instrument_id),
+                ).fetchone()
+                connection.execute(
+                    """
+                    INSERT INTO provider_instrument_mapping_audit (
+                        provider_id, instrument_id, import_id, source_sha256,
+                        row_number, action, reviewed_by, rationale,
+                        trust_status, verification_method, old_mapping, new_mapping
+                    ) VALUES (%s, %s, %s, %s, %s, 'REVOKED', %s, %s,
+                              'OPERATOR_REVOKED', 'OPERATOR_REVIEW',
+                              %s::jsonb, %s::jsonb)
+                    """,
+                    (
+                        provider_id, instrument_id, source["import_id"],
+                        source["source_sha256"], source["row_number"],
+                        reviewed_by.strip(), rationale.strip(),
+                        json.dumps(dict(mapping), default=str),
+                        json.dumps(dict(disabled), default=str),
+                    ),
+                )
+        return {
+            "status": "REVOKED",
+            "provider_id": provider_id,
+            "instrument_id": instrument_id,
+            "reviewed_by": reviewed_by.strip(),
+            "mapping": dict(disabled),
+        }
+
     def preview_reconciliation(self, import_id: UUID, enabled_underlyings: set[str]) -> dict[str, Any] | None:
         """Compare staged derivative rows with canonical contracts without mutation."""
         from app.ingestion.contract_reconciliation import reconcile_provider_contracts
