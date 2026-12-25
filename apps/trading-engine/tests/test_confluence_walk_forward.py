@@ -3,7 +3,7 @@ from decimal import Decimal
 
 import pytest
 
-from app.backtesting.confluence_walk_forward import run_confluence_walk_forward
+from app.backtesting.confluence_walk_forward import _training_selection_score, run_confluence_walk_forward
 from app.contracts.backtesting import (
     ConfluenceParameterSet,
     ConfluenceWalkForwardRequest,
@@ -92,3 +92,28 @@ def test_walk_forward_optimizes_only_on_training_and_reports_separate_validation
 def test_walk_forward_rejects_overlapping_validation_windows():
     with pytest.raises(ValueError, match="step_bars must be at least testing_bars"):
         make_request(make_candles(90), step_bars=10)
+
+
+
+def test_training_selection_score_penalizes_drawdown_in_currency_terms():
+    capital = Decimal("100000")
+    low_drawdown = _training_selection_score(Decimal("12000"), Decimal("0.05"), capital)
+    high_drawdown = _training_selection_score(Decimal("15000"), Decimal("0.10"), capital)
+    assert low_drawdown == Decimal("7000")
+    assert high_drawdown == Decimal("5000")
+    assert low_drawdown > high_drawdown
+
+
+def test_training_selection_score_handles_zero_drawdown_and_losses():
+    assert _training_selection_score(Decimal("2500"), Decimal("0"), Decimal("100000")) == Decimal("2500")
+    assert _training_selection_score(Decimal("-1000"), Decimal("0.02"), Decimal("100000")) == Decimal("-3000")
+
+
+def test_walk_forward_reports_drawdown_adjusted_training_selection():
+    result = run_confluence_walk_forward(make_request(make_candles(90)))
+    assert result["selection_objective"] == "MAX_TRAINING_DRAWDOWN_ADJUSTED_PNL"
+    assert "fractional training max drawdown" in result["methodology"]["selection"]
+    for fold in result["folds"]:
+        metrics = fold["training_metrics"]
+        expected = Decimal(metrics["net_pnl"]) - Decimal("1000000") * Decimal(metrics["max_drawdown"])
+        assert Decimal(metrics["selection_score"]) == expected
