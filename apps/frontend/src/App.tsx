@@ -3,6 +3,7 @@ import MarketDataExplorer from "./MarketDataExplorer";
 import PaperTradingMonitor from "./PaperTradingMonitor";
 import StrategySignalWorkbench from "./StrategySignalWorkbench";
 import ConfluenceStrategyWorkbench from "./ConfluenceStrategyWorkbench";
+import OptionContractSelector from "./OptionContractSelector";
 
 type Health = { status: string; service: string; mode?: string };
 type Provider = {
@@ -130,7 +131,7 @@ export default function App() {
       </section>
       <section className="module-grid">
         <article className="panel module-card"><span className="module-number">01</span><h3>Market data</h3><p>CSV validation, historical candle storage and data-quality checks.</p><span className="module-state">API available</span></article>
-        <article className="panel module-card"><span className="module-number">02</span><h3>Indicators &amp; signals</h3><p>EMA, RSI, ATR, session VWAP and close-confirmed EMA crossover signals.</p><span className="module-state">API available</span></article>
+        <article className="panel module-card"><span className="module-number">02</span><h3>Indicators &amp; signals</h3><p>EMA, RSI, ATR, session VWAP and configurable multi-timeframe confluence signals.</p><span className="module-state">API available</span></article>
         <article className="panel module-card"><span className="module-number">03</span><h3>Backtesting</h3><p>Historical simulation with next-candle fills, configurable costs and slippage.</p><span className="module-state">API available</span></article>
         <article className="panel module-card"><span className="module-number">04</span><h3>Paper trading</h3><p>Simulated orders, risk checks and a persistent trade ledger. No broker orders.</p><span className="module-state">API available</span></article>
       </section>
@@ -138,6 +139,7 @@ export default function App() {
       <section className="roadmap-heading"><MarketDataExplorer /></section>
       <section className="roadmap-heading"><StrategySignalWorkbench /></section>
       <section className="roadmap-heading"><ConfluenceStrategyWorkbench /></section>
+      <section className="roadmap-heading"><OptionContractSelector /></section>
       <section className="roadmap-heading"><PaperTradingMonitor /></section>
 
       <footer><strong>Safety boundary</strong><span>Research and simulation only. Live broker order execution remains disabled.</span></footer>
