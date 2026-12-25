@@ -61,8 +61,8 @@ def test_dhan_refresh_reports_unchanged_source_without_creating_new_import(monke
     def fetch_master():
         return (
             "exchange_segment,provider_security_id,trading_symbol,underlying_symbol,"
-            "expiry_date,strike_price,option_type,lot_size,tick_size\\n"
-            "NSE_FNO,12345,NIFTY27JAN27000CE,,2027-01-28,27000,CE,65,0.05\\n",
+            "expiry_date,strike_price,option_type,lot_size,tick_size\n"
+            "NSE_FNO,12345,NIFTY27JAN27000CE,,2027-01-28,27000,CE,65,0.05\n",
             "https://images.dhan.co/api-data/api-scrip-master.csv",
             "b" * 64,
         )
