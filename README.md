@@ -158,3 +158,11 @@ ATR multiples are request-configurable.
 Signals are research outputs only. Reference levels are based on the signal
 close and must be recalculated against an actual next-candle fill before any
 paper order. The endpoint does not submit or simulate orders.
+
+
+The confluence request also accepts optional higher-timeframe candles and an
+`confirmation_interval` (for example, 5-minute strategy candles confirmed by
+15-minute trend). A higher-timeframe candle is used only after its close is no
+later than the current strategy candle close, preventing incomplete-bar
+look-ahead. Both confirmation fields must be supplied together, and the
+confirmation interval must be strictly higher than the strategy interval.
