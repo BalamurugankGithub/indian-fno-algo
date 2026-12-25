@@ -104,7 +104,7 @@ def test_nse_contract_master_rejects_header_with_wrong_column_count():
 
 
 def test_decompress_nse_contract_master():
-    source = b"FinInstrmId,TckrSymb\\n1,NIFTY\\n"
+    source = b"FinInstrmId,TckrSymb\n1,NIFTY\n"
     assert decompress_nse_contract_master(gzip.compress(source)) == source
 
 
