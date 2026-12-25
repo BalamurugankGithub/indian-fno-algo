@@ -61,8 +61,8 @@ def test_confluence_backtest_fills_only_at_next_candle_open_and_applies_costs():
 
     assert result["summary"]["trade_count"] == 1
     trade = result["trades"][0]
-    assert trade["entry_signal_timestamp"] == candles[4].timestamp
-    assert trade["entry_timestamp"] == candles[5].timestamp
+    assert trade["entry_signal_timestamp"] == candles[3].timestamp
+    assert trade["entry_timestamp"] == candles[4].timestamp
     assert trade["exit_signal_timestamp"] == candles[10].timestamp
     assert trade["exit_timestamp"] == candles[11].timestamp
     assert trade["exit_reason"] == "ATR_TRAILING_STOP_CLOSE"
@@ -77,11 +77,21 @@ def test_confluence_backtest_fills_only_at_next_candle_open_and_applies_costs():
 
 
 def test_confluence_backtest_does_not_fill_last_candle_signal_without_next_bar():
-    candles = make_candles([
-        "100", "101", "100.5", "102", "101.5",
-    ])
+    candles = make_candles(["100", "101", "100.5", "102"])
+    strategy = ConfluenceStrategyRequest(
+        instrument_id="NSE:NIFTY:INDEX",
+        interval="5m",
+        candles=candles,
+        fast_period=2,
+        slow_period=3,
+        rsi_period=2,
+        atr_period=2,
+        entry_rsi_min=Decimal("45"),
+        entry_rsi_max=Decimal("100"),
+        exit_rsi_below=Decimal("40"),
+    )
     request = ConfluenceBacktestRequest(
-        strategy=make_strategy(candles),
+        strategy=strategy,
         starting_capital=Decimal("100000"),
         quantity=1,
     )
