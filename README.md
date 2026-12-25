@@ -136,3 +136,11 @@ credentials. Identical SHA-256 content reuses the existing staged import.
 Changed content is stored as `PENDING_REVIEW` / `UNVERIFIED_SOURCE`;
 the scheduler never reconciles, verifies, or activates provider mappings.
 Refresh failures are logged and retried at the next scheduled run.
+
+
+Open paper positions that remain after their option contract expiry are now
+added to an operator review queue at the daily lifecycle run. Review them with
+`GET /api/v1/paper/expiry-reviews` (optionally filter by `account_id`).
+The queue is idempotent and does not close positions, calculate settlement
+value, change cash/P&L, or submit an order. A verified expiry settlement-price
+workflow is still required before any position can be resolved.
