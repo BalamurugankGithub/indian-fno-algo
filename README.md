@@ -201,3 +201,10 @@ other metadata come from the canonical registry.
 This is a deterministic contract filter, not a liquidity- or Greeks-based
 recommendation. It does not fetch live spot prices; the response explicitly
 states those limitations.
+
+
+The dashboard now includes a confluence strategy workbench for stored NIFTY and
+BANKNIFTY candles, with optional higher-timeframe confirmation and a cost-aware
+signal backtest. A separate option selector displays canonical ATM/ITM/OTM
+contracts from the registered instrument universe. The paper monitor also
+surfaces open expired-position review items; it does not settle them.
