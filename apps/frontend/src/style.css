@@ -290,3 +290,32 @@ body{background:#080f1a}
 @media(max-width:1100px){.sidebar{width:226px}.terminal-main{margin-left:226px}.overview-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.dashboard-columns{grid-template-columns:1fr}.page-content{padding:26px 24px}.terminal-topbar{padding:0 24px}}
 @media(max-width:760px){.sidebar{position:static;width:auto;height:auto;padding:12px;display:block;border-right:0;border-bottom:1px solid #1d3048}.brand{padding:3px 5px 12px}.sidebar-status,.sidebar-footer{display:none}.nav-group{display:flex;align-items:center;gap:5px;overflow-x:auto;margin:8px 0 0;padding-bottom:3px}.nav-label{display:none}.nav-item{width:auto;white-space:nowrap;flex:0 0 auto;padding:8px 10px;font-size:.69rem}.nav-icon{width:auto}.terminal-main{margin-left:0}.terminal-topbar{height:52px;padding:0 16px}.breadcrumb{display:none}.mobile-brand{display:block;font-size:.7rem;font-weight:850;letter-spacing:.08em}.mobile-brand span{color:#6edbb5}.topbar-meta{gap:8px}.updated-label{display:none}.page-content{padding:22px 16px 32px}.page-title{margin-bottom:18px}.page-title h1{font-size:1.5rem}.terminal-footer{padding:13px 16px;flex-direction:column}.welcome-row{align-items:flex-start;flex-direction:column}.welcome-row .refresh-button{width:100%}}
 @media(max-width:480px){.overview-grid{grid-template-columns:1fr 1fr;gap:8px}.metric-card{padding:13px;min-height:118px}.metric-value{font-size:1.35rem}.compact-value{font-size:.9rem}.terminal-panel{padding:15px}.market-pill{font-size:.52rem;padding:6px 7px}.page-index{font-size:.9rem}}
+
+.live-market-workspace{display:grid;gap:14px;margin-bottom:18px}
+.live-market-intro{display:flex;align-items:flex-end;justify-content:space-between;gap:18px}
+.live-market-intro h2{font-size:1.2rem;margin:7px 0 5px}
+.live-market-intro p{margin:0;max-width:670px}
+.live-market-actions{display:flex;align-items:center;gap:10px}
+.feed-state,.quote-state{display:inline-flex;align-items:center;gap:7px;border:1px solid #35435a;background:#172235;border-radius:999px;padding:7px 10px;color:#a9b8cc;font-size:.58rem;font-weight:800;letter-spacing:.08em;white-space:nowrap}
+.feed-state i,.quote-state i{width:6px;height:6px;border-radius:50%;background:#d5a85b}
+.feed-state.connected,.quote-state.live{border-color:rgba(75,212,160,.28);background:rgba(75,212,160,.07);color:#70ddb5}
+.feed-state.connected i,.quote-state.live i{background:#4bd4a0;box-shadow:0 0 9px rgba(75,212,160,.4)}
+.live-index-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.live-index-card{padding:20px}
+.live-card-heading{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
+.live-card-heading h3{font-size:1.05rem;margin:6px 0 2px}
+.live-card-heading p{margin:0}
+.live-ltp{font-size:2.15rem;letter-spacing:-.055em;font-weight:780;margin:24px 0 4px;color:#f1f5fb;font-variant-numeric:tabular-nums}
+.live-change{font-size:.76rem;font-weight:700;min-height:20px}
+.live-ohlc{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;border-top:1px solid #263a53;border-bottom:1px solid #263a53;padding:15px 0;margin:18px 0 12px}
+.live-ohlc div,.diagnostic-grid div{display:flex;flex-direction:column;gap:6px;min-width:0}
+.live-ohlc span,.diagnostic-grid span{font-size:.57rem;letter-spacing:.1em;color:#7890ae;font-weight:750}
+.live-ohlc strong{font-size:.78rem;font-variant-numeric:tabular-nums}
+.live-quote-footer{display:flex;justify-content:space-between;gap:8px;color:#7187a3;font-size:.64rem}
+.feed-diagnostics{display:grid;gap:16px}
+.feed-diagnostics h3{margin:6px 0 0;font-size:.95rem}
+.diagnostic-grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px}
+.diagnostic-grid strong{font-size:.78rem;color:#dce7f5;overflow-wrap:anywhere}
+.live-empty{grid-column:1/-1;color:#91a5c0}
+@media(max-width:760px){.live-market-intro{align-items:flex-start;flex-direction:column}.live-market-actions{width:100%;justify-content:space-between}.live-index-grid{grid-template-columns:1fr}.diagnostic-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.live-ltp{font-size:1.9rem}}
+@media(max-width:420px){.live-ohlc{grid-template-columns:repeat(2,minmax(0,1fr));row-gap:14px}.live-card-heading{flex-wrap:wrap}}
