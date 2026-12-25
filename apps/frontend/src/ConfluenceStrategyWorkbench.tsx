@@ -25,6 +25,8 @@ type BacktestResponse = {
 };
 type WalkForwardResponse = {
   fold_count: number;
+  selection_objective: string;
+  methodology: { parameter_set_count: number; training_bars: number; testing_bars: number; step_bars: number; selection: string };
   out_of_sample_summary: {
     net_pnl: string; trade_count: number; win_rate: string;
     profit_factor: string | null; max_fold_drawdown: string;
@@ -34,7 +36,7 @@ type WalkForwardResponse = {
   folds: Array<{
     fold: number; training_start: string; training_end: string;
     validation_start: string; validation_end: string;
-    selected_parameters: { fast_period: number; slow_period: number };
+    selected_parameters: { fast_period: number; slow_period: number; entry_rsi_min: string; entry_rsi_max: string; exit_rsi_below: string; stop_atr_multiple: string; target_atr_multiple: string };
     training_metrics: { net_pnl: string; max_drawdown: string; trade_count: number };
     validation_metrics: { net_pnl: string; max_drawdown: string; trade_count: number };
     validation_trade_count: number;
@@ -188,26 +190,42 @@ export default function ConfluenceStrategyWorkbench() {
       if (candles < trainingBars + testingBars) {
         throw new Error(`Walk-forward requires at least ${trainingBars + testingBars} stored candles; found ${candles}.`);
       }
-      const alternateFast = Math.max(2, fastPeriod - 2);
-      const alternateSlow = Math.max(alternateFast + 1, slowPeriod - 4);
-      const parameterSets = [
+      const baseline = {
+        fast_period: fastPeriod, slow_period: slowPeriod,
+        entry_rsi_min: entryRsiMin, entry_rsi_max: entryRsiMax,
+        exit_rsi_below: exitRsiBelow, stop_atr_multiple: stopAtr,
+        target_atr_multiple: targetAtr,
+      };
+      const fasterFast = Math.max(2, fastPeriod - 2);
+      const fasterSlow = Math.max(fasterFast + 1, slowPeriod - 4);
+      const slowerFast = Math.min(500, fastPeriod + 2);
+      const slowerSlow = Math.max(slowerFast + 1, Math.min(1000, slowPeriod + 4));
+      const stricterEntryMin = Math.min(99, Number(entryRsiMin) + 5);
+      const stricterEntryMax = Math.max(stricterEntryMin + 1, Number(entryRsiMax));
+      const parameterCandidates = [
+        baseline,
+        { ...baseline, fast_period: fasterFast, slow_period: fasterSlow },
+        { ...baseline, fast_period: slowerFast, slow_period: slowerSlow },
         {
-          fast_period: fastPeriod, slow_period: slowPeriod,
-          entry_rsi_min: entryRsiMin, entry_rsi_max: entryRsiMax,
-          exit_rsi_below: exitRsiBelow, stop_atr_multiple: stopAtr,
-          target_atr_multiple: targetAtr,
+          ...baseline,
+          entry_rsi_min: String(stricterEntryMin),
+          entry_rsi_max: String(Math.min(100, stricterEntryMax)),
+          exit_rsi_below: String(Math.min(Number(exitRsiBelow), stricterEntryMin - 1)),
         },
         {
-          fast_period: alternateFast, slow_period: alternateSlow,
-          entry_rsi_min: entryRsiMin, entry_rsi_max: entryRsiMax,
-          exit_rsi_below: exitRsiBelow, stop_atr_multiple: stopAtr,
-          target_atr_multiple: targetAtr,
+          ...baseline,
+          stop_atr_multiple: String(Math.max(0.1, Number(stopAtr) * 0.8)),
+          target_atr_multiple: String(Math.min(50, Number(targetAtr) * 1.2)),
         },
       ];
-      if (parameterSets[0].fast_period === parameterSets[1].fast_period
-          && parameterSets[0].slow_period === parameterSets[1].slow_period) {
-        parameterSets[1].fast_period = fastPeriod + 1;
-        parameterSets[1].slow_period = slowPeriod + 2;
+      // Remove duplicates for boundary configurations while retaining the baseline.
+      const parameterSets = Array.from(
+        new Map(parameterCandidates.map(candidate => [
+          JSON.stringify(candidate), candidate,
+        ])).values(),
+      );
+      if (parameterSets.length < 2) {
+        throw new Error("Unable to construct two distinct parameter sets; adjust EMA or ATR settings.");
       }
       const response = await api<WalkForwardResponse>("/api/v1/backtests/confluence/walk-forward", {
         method: "POST", headers: { "Content-Type": "application/json" },
@@ -308,6 +326,7 @@ export default function ConfluenceStrategyWorkbench() {
       </div>}
       {walkForward && <div className="backtest-results walk-forward-results">
         <h3>Out-of-sample walk-forward results</h3>
+        <p className="muted small">Compared {walkForward.methodology.parameter_set_count} distinct parameter sets in each training window. The best candidate is selected on training data only, then frozen for the next validation window.</p>
         <div className="explorer-stats result-stats">
           <div><span className="eyebrow">VALIDATION NET P&amp;L</span><strong className={Number(walkForward.out_of_sample_summary.net_pnl) >= 0 ? "up" : "down"}>₹{display(walkForward.out_of_sample_summary.net_pnl)}</strong></div>
           <div><span className="eyebrow">FOLDS</span><strong>{walkForward.fold_count}</strong></div>
@@ -317,11 +336,11 @@ export default function ConfluenceStrategyWorkbench() {
           <div><span className="eyebrow">MAX FOLD DRAWDOWN</span><strong>{display(Number(walkForward.out_of_sample_summary.max_fold_drawdown) * 100)}%</strong></div>
         </div>
         <div className="table-scroll"><table className="data-table">
-          <thead><tr><th>Fold</th><th>Training end</th><th>Validation range</th><th>Selected EMA</th><th>Training P&amp;L</th><th>Validation P&amp;L</th><th>Validation trades</th></tr></thead>
+          <thead><tr><th>Fold</th><th>Training end</th><th>Validation range</th><th>Selected configuration</th><th>Training P&amp;L</th><th>Validation P&amp;L</th><th>Validation trades</th></tr></thead>
           <tbody>{walkForward.folds.map(fold => <tr key={fold.fold}>
             <td>{fold.fold}</td><td>{new Date(fold.training_end).toLocaleString("en-IN")}</td>
             <td>{new Date(fold.validation_start).toLocaleDateString("en-IN")} – {new Date(fold.validation_end).toLocaleDateString("en-IN")}</td>
-            <td>{fold.selected_parameters.fast_period}/{fold.selected_parameters.slow_period}</td>
+            <td>EMA {fold.selected_parameters.fast_period}/{fold.selected_parameters.slow_period}<br />RSI {display(fold.selected_parameters.entry_rsi_min)}–{display(fold.selected_parameters.entry_rsi_max)} / exit {display(fold.selected_parameters.exit_rsi_below)}<br />ATR {display(fold.selected_parameters.stop_atr_multiple)}× / {display(fold.selected_parameters.target_atr_multiple)}×</td>
             <td>{display(fold.training_metrics.net_pnl)}</td><td className={Number(fold.validation_metrics.net_pnl) >= 0 ? "up" : "down"}>{display(fold.validation_metrics.net_pnl)}</td>
             <td>{fold.validation_trade_count}</td>
           </tr>)}</tbody>
