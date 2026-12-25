@@ -28,13 +28,32 @@ class DhanTickIngestionService:
         self._instrument_mapping: dict[tuple[int, int], str] = {}
         self._lock = RLock()
 
-    def refresh_verified_mappings(self) -> int:
+    def refresh_verified_mappings(self, instrument_ids: set[str] | None = None) -> int:
         """Atomically refresh both parser tokens and canonical-ID allowlist."""
-        mappings = self._repository.list_verified_mappings("DHAN")
+        mappings = (
+            self._repository.list_verified_mappings("DHAN")
+            if instrument_ids is None
+            else self._repository.list_verified_mappings("DHAN", instrument_ids=instrument_ids)
+        )
         with self._lock:
             self._pipeline.refresh_verified_instruments(mappings.values())
             self._instrument_mapping = mappings
         return len(mappings)
+
+    def subscription_instruments(self, *, request_code: int = 17) -> list[tuple[int, str, int]]:
+        """Return verified provider subscription tuples only."""
+        if request_code not in {15, 17, 21}:
+            raise ValueError("Unsupported Dhan v2 subscription request code")
+        with self._lock:
+            return [
+                (segment, str(security_id), request_code)
+                for segment, security_id in sorted(self._instrument_mapping)
+            ]
+
+    @property
+    def verified_mapping_count(self) -> int:
+        with self._lock:
+            return len(self._instrument_mapping)
 
     def ingest_packet(self, packet: bytes, *, observed_at: datetime) -> MarketTick:
         """Parse, resolve, and quality-check one packet; reject on any failure."""

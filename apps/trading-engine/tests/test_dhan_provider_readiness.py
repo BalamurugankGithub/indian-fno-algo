@@ -48,3 +48,15 @@ def test_dhan_subscription_message_uses_authoritative_security_id():
 def test_dhan_subscription_message_rejects_invalid_mapping(segment, security_id):
     with pytest.raises(ValueError):
         build_subscription_message(segment, security_id)
+
+
+def test_dhan_feed_auto_start_is_explicit_and_disabled_by_default(monkeypatch):
+    monkeypatch.setenv("DHAN_MARKET_DATA_ENABLED", "true")
+    monkeypatch.setenv("DHAN_DATA_API_SUBSCRIBED", "true")
+    monkeypatch.setenv("DHAN_CLIENT_ID", "client")
+    monkeypatch.setenv("DHAN_ACCESS_TOKEN", "token")
+    monkeypatch.delenv("DHAN_MARKET_FEED_AUTO_START", raising=False)
+    assert DhanSettings.from_env().auto_start is False
+
+    monkeypatch.setenv("DHAN_MARKET_FEED_AUTO_START", "true")
+    assert DhanSettings.from_env().auto_start is True
