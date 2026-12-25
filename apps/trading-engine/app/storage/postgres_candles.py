@@ -1,5 +1,6 @@
 import os
 from datetime import date, datetime, timezone
+from zoneinfo import ZoneInfo
 from decimal import Decimal
 from typing import Iterable
 
@@ -22,9 +23,13 @@ class PostgresCandleRepository:
         """Atomically upsert validated derivative contract metadata."""
         if not contracts:
             return 0
+        india_today = datetime.now(ZoneInfo("Asia/Kolkata")).date()
         with psycopg.connect(self.database_url) as connection:
             with connection.cursor() as cursor:
                 for item in contracts:
+                    effective_active = item.is_active and (
+                        item.expiry_date is None or item.expiry_date >= india_today
+                    )
                     cursor.execute(
                         """
                         INSERT INTO instruments (
@@ -51,7 +56,7 @@ class PostgresCandleRepository:
                             item.instrument_type.value, item.trading_symbol,
                             item.underlying_symbol, item.expiry_date, item.strike_price,
                             item.option_type.value if item.option_type else None,
-                            item.lot_size, item.tick_size, item.is_active,
+                            item.lot_size, item.tick_size, effective_active,
                         ),
                     )
         return len(contracts)
@@ -145,9 +150,10 @@ class PostgresCandleRepository:
                 """
                 SELECT instrument_id FROM instruments
                 WHERE is_active = TRUE AND segment = 'DERIVATIVES'
+                  AND expiry_date >= %s
                   AND underlying_symbol = ANY(%s)
                 """,
-                (list(symbols),),
+                (datetime.now(ZoneInfo("Asia/Kolkata")).date(), list(symbols)),
             ).fetchall()
         return index_ids | {row[0] for row in rows}
 
@@ -174,8 +180,8 @@ class PostgresCandleRepository:
         option_type: str | None = None,
         strike_price: Decimal | None = None,
     ) -> list[dict]:
-        clauses = ["is_active = TRUE", "segment = 'DERIVATIVES'"]
-        params: list = []
+        clauses = ["is_active = TRUE", "segment = 'DERIVATIVES'", "expiry_date >= %s"]
+        params: list = [datetime.now(ZoneInfo("Asia/Kolkata")).date()]
         if underlying:
             clauses.append("underlying_symbol = %s")
             params.append(underlying)
@@ -217,9 +223,11 @@ class PostgresCandleRepository:
                     """
                     SELECT instrument_id FROM instruments
                     WHERE is_active = TRUE AND segment = 'DERIVATIVES'
+                      AND expiry_date >= %s
                       AND underlying_symbol = ANY(%s)
                     """,
-                    ([item.symbol for item in underlyings],),
+                    (datetime.now(ZoneInfo("Asia/Kolkata")).date(),
+                     [item.symbol for item in underlyings]),
                 ).fetchall()
                 allowed_ids = set(index_map) | {row[0] for row in derivative_rows}
                 unknown = sorted({c.instrument_id for c in candles} - allowed_ids)
