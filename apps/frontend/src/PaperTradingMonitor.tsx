@@ -23,6 +23,12 @@ type PaperOrder = {
 };
 type PositionResponse = { count: number; positions: Position[] };
 type OrderResponse = { count: number; orders: PaperOrder[] };
+type ExpiryReview = {
+  review_id: number; position_id: string; account_id: string; contract_id: string;
+  expiry_date: string; status: string; reason: string; created_at: string;
+  position_status: string;
+};
+type ExpiryReviewResponse = { count: number; reviews: ExpiryReview[] };
 
 function money(value: string | number | undefined) {
   if (value === undefined) return "—";
@@ -48,6 +54,7 @@ export default function PaperTradingMonitor() {
   const [account, setAccount] = useState<Account | null>(null);
   const [positions, setPositions] = useState<Position[]>([]);
   const [orders, setOrders] = useState<PaperOrder[]>([]);
+  const [expiryReviews, setExpiryReviews] = useState<ExpiryReview[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [updatedAt, setUpdatedAt] = useState<Date | null>(null);
@@ -57,17 +64,19 @@ export default function PaperTradingMonitor() {
     if (!id) { setError("Enter your paper account ID to load its ledger."); return; }
     setLoading(true); setError("");
     try {
-      const [summary, positionResult, orderResult] = await Promise.all([
+      const [summary, positionResult, orderResult, expiryReviewResult] = await Promise.all([
         request<Account>(`/api/v1/paper/accounts/${encodeURIComponent(id)}`),
         request<PositionResponse>(`/api/v1/paper/accounts/${encodeURIComponent(id)}/positions?open_only=true`),
         request<OrderResponse>(`/api/v1/paper/accounts/${encodeURIComponent(id)}/orders`),
+        request<ExpiryReviewResponse>(`/api/v1/paper/expiry-reviews?account_id=${encodeURIComponent(id)}&open_only=true`),
       ]);
       setAccount(summary);
       setPositions(positionResult.positions);
       setOrders(orderResult.orders);
+      setExpiryReviews(expiryReviewResult.reviews);
       setUpdatedAt(new Date());
     } catch (err) {
-      setAccount(null); setPositions([]); setOrders([]);
+      setAccount(null); setPositions([]); setOrders([]); setExpiryReviews([]);
       setError(err instanceof Error ? err.message : "Unable to load paper account.");
     } finally { setLoading(false); }
   }
@@ -97,6 +106,20 @@ export default function PaperTradingMonitor() {
           </div>
           <PaperReplayWorkflow accountId={accountId.trim()} onRefresh={() => void loadAccount()} />
           <StrategyPaperBridge accountId={accountId.trim()} onRefresh={() => void loadAccount()} positions={positions} pendingExitContractIds={orders.filter(order => order.side === "SELL" && order.status === "PENDING").map(order => order.contract_id)} />
+          <div className="paper-subsection">
+            <div className="panel-heading"><div><span className="eyebrow">EXPIRY RISK CONTROL</span><h3>Expired-position reviews</h3></div><span className="muted tiny">{expiryReviews.length} require review</span></div>
+            <p className="muted small">Open positions that remain after their option expiry are flagged here. They are not automatically closed or settled.</p>
+            <div className="table-scroll">
+              <table className="data-table paper-table">
+                <thead><tr><th>Contract</th><th>Expiry date</th><th>Review created</th><th>Position status</th><th>Review status</th></tr></thead>
+                <tbody>{expiryReviews.map(review => <tr key={review.review_id}>
+                  <td>{review.contract_id}</td><td>{review.expiry_date}</td><td>{dateTime(review.created_at)}</td>
+                  <td>{review.position_status}</td><td><span className="paper-order-status pending">{review.status}</span></td>
+                </tr>)}
+                {expiryReviews.length === 0 && <tr><td colSpan={5} className="empty-cell">No expired open positions require review.</td></tr>}</tbody>
+              </table>
+            </div>
+          </div>
           <div className="paper-subsection">
             <div className="panel-heading"><div><span className="eyebrow">CURRENT EXPOSURE</span><h3>Open positions</h3></div><span className="muted tiny">{positions.length} open</span></div>
             <div className="table-scroll">
