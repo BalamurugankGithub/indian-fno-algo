@@ -70,23 +70,23 @@ class ProviderInstrumentMasterRepository:
                     raise RuntimeError("Dhan master import conflict could not be resolved")
             else:
                 for row_number, record in enumerate(report.records, start=2):
-                connection.execute(
-                    """
-                    INSERT INTO provider_instrument_master_rows (
-                        import_id, row_number, exchange_segment,
-                        provider_security_id, trading_symbol, underlying_symbol,
-                        expiry_date, strike_price, option_type, lot_size, tick_size,
-                        raw_record
-                    ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s::jsonb)
-                    """,
-                    (
-                        imported["import_id"], row_number, record.exchange_segment,
-                        record.provider_security_id, record.trading_symbol,
-                        record.underlying_symbol, record.expiry_date,
-                        record.strike_price, record.option_type, record.lot_size,
-                        record.tick_size,
-                        json.dumps(record.raw_record, sort_keys=True),
-                    ),
+                    connection.execute(
+                        """
+                        INSERT INTO provider_instrument_master_rows (
+                            import_id, row_number, exchange_segment,
+                            provider_security_id, trading_symbol, underlying_symbol,
+                            expiry_date, strike_price, option_type, lot_size, tick_size,
+                            raw_record
+                        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s::jsonb)
+                        """,
+                        (
+                            imported["import_id"], row_number, record.exchange_segment,
+                            record.provider_security_id, record.trading_symbol,
+                            record.underlying_symbol, record.expiry_date,
+                            record.strike_price, record.option_type, record.lot_size,
+                            record.tick_size,
+                            json.dumps(record.raw_record, sort_keys=True),
+                        ),
                 )
         result = dict(imported)
         result["duplicate_source"] = duplicate_source
