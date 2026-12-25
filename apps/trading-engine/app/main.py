@@ -29,6 +29,8 @@ from app.contracts.paper_trading import (
     PaperRiskPreviewRequest,
     PaperExitOrderRequest,
     PaperCandleProcessRequest,
+    PaperQuoteProcessRequest,
+    PaperQuoteExecutionToggle,
 )
 from app.risk.position_sizing import calculate_position_size
 from app.backtesting.engine import run_ema_crossover_backtest
@@ -744,6 +746,34 @@ def process_paper_candle(request: PaperCandleProcessRequest) -> dict:
     except psycopg.Error as exc:
         raise HTTPException(status_code=503, detail="Paper candle processing failed; transaction rolled back") from exc
 
+
+
+@app.post("/api/v1/paper/accounts/{account_id}/quote-execution")
+def set_paper_quote_execution(account_id: str, request: PaperQuoteExecutionToggle) -> dict:
+    """Explicitly enable or disable quote-driven fills for one paper account."""
+    try:
+        return PaperTradingRepository().set_quote_execution_enabled(account_id, request.enabled)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except psycopg.Error as exc:
+        raise HTTPException(status_code=503, detail="Paper quote-execution setting update failed") from exc
+
+
+@app.post("/api/v1/paper/market-data/process-quote")
+def process_paper_quote(request: PaperQuoteProcessRequest) -> dict:
+    """Advance an explicitly opted-in paper account using one fresh full-depth quote."""
+    try:
+        return PaperTradingRepository().process_quote(
+            request.account_id, request.tick, get_enabled_underlyings()
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except psycopg.Error as exc:
+        raise HTTPException(status_code=503, detail="Paper quote processing failed; transaction rolled back") from exc
 
 @app.post("/api/v1/market-data/replay/paper")
 def replay_market_data_into_paper_account(request: PaperMarketDataReplayRequest) -> dict:
