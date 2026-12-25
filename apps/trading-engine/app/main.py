@@ -65,6 +65,17 @@ class ProviderInstrumentReviewRequest(BaseModel):
     rationale: str = Field(min_length=10, max_length=1000)
     acknowledge_unsigned_source: bool = False
 
+class ProviderIndexMappingSelection(BaseModel):
+    row_number: int = Field(ge=2)
+    instrument_id: str = Field(min_length=1, max_length=100)
+
+
+class ProviderIndexMappingReviewRequest(BaseModel):
+    selections: list[ProviderIndexMappingSelection] = Field(min_length=1, max_length=10)
+    rationale: str = Field(min_length=10, max_length=1000)
+    acknowledge_unsigned_source: bool = False
+
+
 class LiveOptionChainRequest(BaseModel):
     underlying: str = Field(min_length=1, max_length=20)
     expiry_date: date
@@ -813,6 +824,45 @@ def verify_provider_instrument_master_rows(
     except psycopg.Error as exc:
         raise HTTPException(status_code=409, detail="Verification transaction failed; no mappings were activated") from exc
 
+
+
+@app.post("/api/v1/provider-instrument-masters/{import_id}/verify-index-mappings")
+def verify_provider_index_mappings(
+    import_id: str,
+    review: ProviderIndexMappingReviewRequest,
+    request: Request,
+) -> dict:
+    """Approve Dhan index tokens against enabled canonical index identities."""
+    from uuid import UUID
+    try:
+        parsed_id = UUID(import_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail="import_id must be a UUID") from exc
+    expected_token = os.getenv("INSTRUMENT_MASTER_REVIEW_TOKEN", "")
+    supplied_token = request.headers.get("x-review-token", "")
+    if not expected_token or not supplied_token or not hmac.compare_digest(expected_token, supplied_token):
+        raise HTTPException(status_code=503 if not expected_token else 403,
+                            detail="Instrument-master review is not configured or reviewer authentication failed")
+    reviewed_by = request.headers.get("x-reviewed-by", "").strip()
+    if not reviewed_by or len(reviewed_by) > 120:
+        raise HTTPException(status_code=422, detail="X-Reviewed-By header is required (max 120 characters)")
+    try:
+        return ProviderInstrumentMasterRepository().verify_index_mappings(
+            import_id=parsed_id,
+            selections=[item.model_dump() for item in review.selections],
+            reviewed_by=reviewed_by,
+            rationale=review.rationale,
+            acknowledge_unsigned_source=review.acknowledge_unsigned_source,
+            enabled_underlyings={item.symbol for item in get_enabled_underlyings()},
+        )
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except psycopg.Error as exc:
+        raise HTTPException(status_code=409, detail="Index mapping verification failed; no mappings were activated") from exc
 
 
 @app.post("/api/v1/provider-instrument-masters/mappings/revoke")
