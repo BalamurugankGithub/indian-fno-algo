@@ -316,11 +316,13 @@ export default function IndexChartWorkspace() {
     {quoteError && <div className="notice" role="alert">{quoteError}</div>}
     <div className="index-quote-grid">{(quotes?.quotes ?? []).map(item => {
       const q = item.quote, qAge = ageMs(q), isLive = quotes?.feed_status === "CONNECTED" && qAge !== null && qAge <= 5000;
+      const historicalFallback = instrumentId === item.instrument_id ? latest?.close : null;
+      const shownPrice = q?.last_price ?? historicalFallback;
       const diff = q?.close && Number(q.close) > 0 ? Number(q.last_price) - Number(q.close) : null;
       const pct = diff !== null ? diff / Number(q?.close) * 100 : null;
       return <button type="button" key={item.instrument_id} onClick={() => setSelectedId(item.instrument_id)} className={`terminal-panel index-quote-card ${instrumentId === item.instrument_id ? "selected" : ""}`} aria-pressed={instrumentId === item.instrument_id}>
-        <span className="index-quote-top"><span><span className="eyebrow">{item.exchange} INDEX</span><strong>{item.display_name || item.symbol}</strong></span><span className={isLive ? "quote-state live" : "quote-state"}><i />{isLive ? "LIVE" : q ? "STALE" : "NO TICK"}</span></span>
-        <span className="index-quote-price">{q ? `₹${fmt(q.last_price)}` : "—"}</span>
+        <span className="index-quote-top"><span><span className="eyebrow">{item.exchange} INDEX</span><strong>{item.display_name || item.symbol}</strong></span><span className={isLive ? "quote-state live" : "quote-state"}><i />{isLive ? "LIVE" : q ? "STALE" : historicalFallback ? "LAST CLOSE" : "NO TICK"}</span></span>
+        <span className="index-quote-price">{shownPrice !== null && shownPrice !== undefined ? `₹${fmt(shownPrice)}` : "—"}</span>
         <span className={diff !== null && diff >= 0 ? "live-change up" : "live-change down"}>{diff === null ? "Change unavailable" : `${diff >= 0 ? "+" : ""}${fmt(diff)} (${pct! >= 0 ? "+" : ""}${fmt(pct!)}%)`}</span>
         <span className="index-quote-footer">O {fmt(q?.open)} · H {fmt(q?.high)} · L {fmt(q?.low)} · Prev C {fmt(q?.close)}</span>
       </button>;
