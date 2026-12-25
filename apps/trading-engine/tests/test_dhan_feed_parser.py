@@ -46,7 +46,7 @@ def test_parse_dhan_full_packet_includes_open_interest_and_best_prices():
     assert tick.open_interest == 120000
     assert tick.last_price == Decimal("25100.0")
     assert tick.bid_price == Decimal("25099.5")
-    assert tick.ask_price == Decimal("25100.0")
+    assert tick.ask_price == Decimal("25100.0")\n    assert tick.bid_quantity == 120\n    assert tick.ask_quantity == 140
 
 
 def test_full_packet_with_empty_depth_does_not_invent_prices():
