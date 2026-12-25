@@ -5,7 +5,6 @@ from pydantic import BaseModel, Field, model_validator
 
 from app.contracts.market_data import CandleInterval
 from app.contracts.strategy_signals import ConfluenceStrategyRequest
-from app.contracts.strategy_signals import ConfluenceStrategyRequest
 
 
 class EmaCrossoverConfig(BaseModel):
