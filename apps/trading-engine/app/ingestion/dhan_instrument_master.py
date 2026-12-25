@@ -1,8 +1,9 @@
-"""Fetch and normalize Dhan's public, official compact instrument master.
+"""Fetch and normalize Dhan's public, official detailed instrument master.
 
-The file is public and does not require a market-data subscription. HTTPS
-transport and the fixed official host establish source provenance; they are
-not a cryptographic signature. Results are staged as UNVERIFIED_SOURCE only.
+The detailed file includes UNDERLYING_SYMBOL for derivative contracts. The
+compact file does not, so it cannot safely identify derivative underlyings.
+HTTPS transport establishes source provenance, not a cryptographic signature;
+imports remain unverified until operator review.
 """
 import csv
 import hashlib
@@ -10,7 +11,9 @@ import io
 from urllib.parse import urlparse
 from urllib.request import Request, urlopen
 
-DHAN_COMPACT_MASTER_URL = "https://images.dhan.co/api-data/api-scrip-master.csv"
+DHAN_DETAILED_MASTER_URL = "https://images.dhan.co/api-data/api-scrip-master-detailed.csv"
+# Backwards-compatible name for callers/tests that referenced the old constant.
+DHAN_COMPACT_MASTER_URL = DHAN_DETAILED_MASTER_URL
 MAX_MASTER_BYTES = 64 * 1024 * 1024
 TIMEOUT_SECONDS = 30
 
@@ -31,10 +34,18 @@ class DhanInstrumentMasterError(ValueError):
     """Raised when the official Dhan master cannot be safely consumed."""
 
 
+def _first(row: dict[str, str], *names: str) -> str:
+    for name in names:
+        value = row.get(name)
+        if value is not None and value.strip():
+            return value.strip()
+    return ""
+
+
 def fetch_dhan_instrument_master() -> tuple[str, str, str]:
-    """Download Dhan's fixed official CSV URL and return normalized CSV + URL."""
+    """Download Dhan's detailed CSV and return normalized CSV, URL and digest."""
     request = Request(
-        DHAN_COMPACT_MASTER_URL,
+        DHAN_DETAILED_MASTER_URL,
         headers={"User-Agent": "indian-fno-algo/1.0", "Accept": "text/csv"},
     )
     try:
@@ -54,13 +65,11 @@ def fetch_dhan_instrument_master() -> tuple[str, str, str]:
                     raise DhanInstrumentMasterError(
                         "Dhan instrument master exceeds the 64 MiB safety limit"
                     )
-            # Read at most one byte beyond the cap so a missing or dishonest
-            # Content-Length cannot bypass the resource limit.
             raw = response.read(MAX_MASTER_BYTES + 1)
     except DhanInstrumentMasterError:
         raise
     except Exception as exc:
-        raise DhanInstrumentMasterError("Unable to download Dhan's official instrument master") from exc
+        raise DhanInstrumentMasterError("Unable to download Dhan's official detailed instrument master") from exc
 
     if len(raw) > MAX_MASTER_BYTES:
         raise DhanInstrumentMasterError("Dhan instrument master exceeds the 64 MiB safety limit")
@@ -70,16 +79,27 @@ def fetch_dhan_instrument_master() -> tuple[str, str, str]:
         raise DhanInstrumentMasterError("Dhan instrument master is not UTF-8 encoded") from exc
 
     reader = csv.DictReader(io.StringIO(source))
-    required = {
-        "SEM_SMST_SECURITY_ID", "SEM_EXM_EXCH_ID", "SEM_SEGMENT",
-        "SEM_INSTRUMENT_NAME", "SEM_TRADING_SYMBOL", "SEM_LOT_UNITS",
-        "SEM_TICK_SIZE", "SEM_EXPIRY_DATE", "SEM_STRIKE_PRICE", "SEM_OPTION_TYPE",
-        "SM_SYMBOL_NAME",
-    }
     headers = set(reader.fieldnames or [])
-    missing = sorted(required - headers)
+    # Dhan's detailed master uses these names. Aliases are retained for
+    # deterministic fixture compatibility and harmless upstream header drift.
+    required_groups = {
+        "security id": {"SECURITY_ID", "SEM_SMST_SECURITY_ID"},
+        "exchange": {"EXCH_ID", "SEM_EXM_EXCH_ID"},
+        "segment": {"SEGMENT", "SEM_SEGMENT"},
+        "instrument": {"INSTRUMENT", "SEM_INSTRUMENT_NAME"},
+        "symbol": {"DISPLAY_NAME", "SEM_TRADING_SYMBOL", "SYMBOL_NAME", "SM_SYMBOL_NAME"},
+        "lot size": {"LOT_SIZE", "SEM_LOT_UNITS"},
+        "tick size": {"TICK_SIZE", "SEM_TICK_SIZE"},
+        "expiry": {"SM_EXPIRY_DATE", "SEM_EXPIRY_DATE"},
+        "strike": {"STRIKE_PRICE", "SEM_STRIKE_PRICE"},
+        "option type": {"OPTION_TYPE", "SEM_OPTION_TYPE"},
+        "underlying symbol": {"UNDERLYING_SYMBOL", "SM_SYMBOL_NAME"},
+    }
+    missing = [label for label, aliases in required_groups.items() if not headers.intersection(aliases)]
     if missing:
-        raise DhanInstrumentMasterError("Dhan master is missing required columns: " + ", ".join(missing))
+        raise DhanInstrumentMasterError(
+            "Dhan detailed master is missing required columns: " + ", ".join(missing)
+        )
 
     output = io.StringIO(newline="")
     fields = [
@@ -93,13 +113,15 @@ def fetch_dhan_instrument_master() -> tuple[str, str, str]:
     count = 0
     for row in reader:
         exchange_segment = SEGMENT_MAP.get((
-            (row.get("SEM_EXM_EXCH_ID") or "").strip().upper(),
-            (row.get("SEM_SEGMENT") or "").strip().upper(),
+            _first(row, "EXCH_ID", "SEM_EXM_EXCH_ID").upper(),
+            _first(row, "SEGMENT", "SEM_SEGMENT").upper(),
         ))
         if not exchange_segment:
             continue
-        token = (row.get("SEM_SMST_SECURITY_ID") or "").strip()
-        symbol = (row.get("SEM_TRADING_SYMBOL") or "").strip().upper()
+        token = _first(row, "SECURITY_ID", "SEM_SMST_SECURITY_ID")
+        symbol = _first(
+            row, "DISPLAY_NAME", "SEM_TRADING_SYMBOL", "SYMBOL_NAME", "SM_SYMBOL_NAME"
+        ).upper()
         if not token.isdigit() or not symbol:
             raise DhanInstrumentMasterError("Dhan master contains a blank symbol or non-numeric security ID")
         key = (exchange_segment, token)
@@ -107,22 +129,22 @@ def fetch_dhan_instrument_master() -> tuple[str, str, str]:
             raise DhanInstrumentMasterError("Dhan master contains a duplicate segment/security ID")
         seen.add(key)
 
-        instrument = (row.get("SEM_INSTRUMENT_NAME") or "").strip().upper()
-        option_type = (row.get("SEM_OPTION_TYPE") or "").strip().upper()
+        option_type = _first(row, "OPTION_TYPE", "SEM_OPTION_TYPE").upper()
         if option_type not in {"CE", "PE"}:
             option_type = ""
-        expiry = (row.get("SEM_EXPIRY_DATE") or "").strip()
+        expiry = _first(row, "SM_EXPIRY_DATE", "SEM_EXPIRY_DATE")
         expiry = expiry[:10] if expiry else ""
-        strike = (row.get("SEM_STRIKE_PRICE") or "").strip()
+        strike = _first(row, "STRIKE_PRICE", "SEM_STRIKE_PRICE")
         try:
             if strike and float(strike) <= 0:
                 strike = ""
-            lot = int(float((row.get("SEM_LOT_UNITS") or "").strip()))
-            if lot <= 0:
+            lot_raw = _first(row, "LOT_SIZE", "SEM_LOT_UNITS")
+            lot = int(float(lot_raw)) if lot_raw else ""
+            if lot != "" and lot <= 0:
                 lot = ""
         except (ValueError, OverflowError):
             lot = ""
-        tick = (row.get("SEM_TICK_SIZE") or "").strip()
+        tick = _first(row, "TICK_SIZE", "SEM_TICK_SIZE")
         try:
             if tick and float(tick) <= 0:
                 tick = ""
@@ -130,11 +152,12 @@ def fetch_dhan_instrument_master() -> tuple[str, str, str]:
             tick = ""
         if option_type and (not expiry or not strike):
             raise DhanInstrumentMasterError("Dhan option row is missing expiry or strike")
+        underlying = _first(row, "UNDERLYING_SYMBOL", "SM_SYMBOL_NAME").upper()
         writer.writerow({
             "exchange_segment": exchange_segment,
             "provider_security_id": token,
             "trading_symbol": symbol,
-            "underlying_symbol": (row.get("SM_SYMBOL_NAME") or "").strip().upper(),
+            "underlying_symbol": underlying,
             "expiry_date": expiry,
             "strike_price": strike,
             "option_type": option_type,
@@ -145,4 +168,4 @@ def fetch_dhan_instrument_master() -> tuple[str, str, str]:
 
     if count == 0:
         raise DhanInstrumentMasterError("Dhan master contained no supported instrument rows")
-    return output.getvalue(), DHAN_COMPACT_MASTER_URL, hashlib.sha256(raw).hexdigest()
+    return output.getvalue(), DHAN_DETAILED_MASTER_URL, hashlib.sha256(raw).hexdigest()
