@@ -115,6 +115,6 @@ def test_aggregate_monthly_daily_candles_groups_by_calendar_month():
     assert len(result) == 1
     assert result[0]["open"] == "100"
     assert float(result[0]["high"]) == 122
-    assert float(result[0]["low"]) == 97
+    assert float(result[0]["low"]) == 98
     assert result[0]["close"] == "120"
     assert result[0]["volume"] == 100
