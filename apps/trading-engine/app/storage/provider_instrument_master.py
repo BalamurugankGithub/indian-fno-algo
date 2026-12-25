@@ -283,7 +283,9 @@ class ProviderInstrumentMasterRepository:
 
     def list_imports(self, provider_id: str = "DHAN", limit: int = 20) -> list[dict[str, Any]]:
         """List recent staged provider masters for operator review."""
-        provider = self._required(provider_id, "provider_id").upper()
+        provider = str(provider_id or "").strip().upper()
+        if not provider:
+            raise ValueError("provider_id is required")
         if limit < 1 or limit > 100:
             raise ValueError("limit must be between 1 and 100")
         with psycopg.connect(self.database_url, row_factory=dict_row) as connection:
