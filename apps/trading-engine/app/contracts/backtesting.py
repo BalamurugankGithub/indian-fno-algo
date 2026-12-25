@@ -85,7 +85,7 @@ class ConfluenceWalkForwardRequest(BaseModel):
     strategy: ConfluenceStrategyRequest
     training_bars: int = Field(default=250, ge=50, le=50000)
     testing_bars: int = Field(default=50, ge=20, le=10000)
-    step_bars: int | None = Field(default=None, ge=20, le=10000)
+    step_bars: int | None = Field(default=None, ge=1, le=10000)
     parameter_sets: list[ConfluenceParameterSet] = Field(min_length=2, max_length=50)
     starting_capital: Decimal = Field(gt=0)
     quantity: int = Field(default=1, ge=1, le=100000)
