@@ -98,3 +98,23 @@ def test_expiry_maintenance_deactivates_only_after_expiry_and_preserves_history(
             (CONTRACT_ID,),
         ).fetchone()[0]
     assert audit_count == 1
+
+
+def test_contract_master_cannot_reactivate_already_expired_contract(repository):
+    expired = Instrument(
+        instrument_id=CONTRACT_ID, exchange="NSE", segment="DERIVATIVES",
+        instrument_type="OPTION", trading_symbol="NIFTY26JAN25000CE",
+        underlying_symbol="NIFTY", expiry_date="2026-01-29",
+        strike_price=Decimal("25000"), option_type="CE", lot_size=65,
+        tick_size=Decimal("0.05"), is_active=True,
+    )
+    repository.save_contracts([expired])
+
+    with psycopg.connect(DATABASE_URL) as connection:
+        active = connection.execute(
+            "SELECT is_active FROM instruments WHERE instrument_id = %s",
+            (CONTRACT_ID,),
+        ).fetchone()[0]
+    assert active is False
+    assert CONTRACT_ID not in repository.get_active_instrument_ids(get_enabled_underlyings())
+    assert CONTRACT_ID in repository.get_registered_instrument_ids(get_enabled_underlyings())
