@@ -162,11 +162,9 @@ export default function PaperTradingMonitor() {
       <div className="paper-subsection paper-create-account">
         <div className="panel-heading"><div><span className="eyebrow">ISOLATED SIMULATION</span><h3>Create a paper account</h3></div></div>
         <p className="muted small">Creates a virtual cash ledger only. No broker account, live funds or broker orders are involved.</p>
-        <div className="paper-account-controls">
-          <label htmlFor="new-paper-account-id">New account ID</label>
-          <input id="new-paper-account-id" value={newAccountId} onChange={event => setNewAccountId(event.target.value)} placeholder="e.g. paper-nifty-research" maxLength={64} />
-          <label htmlFor="new-paper-capital">Starting capital (INR)</label>
-          <input id="new-paper-capital" type="number" min="1" step="1000" value={newStartingCapital} onChange={event => setNewStartingCapital(event.target.value)} />
+        <div className="paper-create-controls">
+          <label htmlFor="new-paper-account-id">New account ID<input id="new-paper-account-id" value={newAccountId} onChange={event => setNewAccountId(event.target.value)} placeholder="e.g. paper-nifty-research" maxLength={64} /></label>
+          <label htmlFor="new-paper-capital">Starting capital (INR)<input id="new-paper-capital" type="number" min="1" step="1000" value={newStartingCapital} onChange={event => setNewStartingCapital(event.target.value)} /></label>
           <button className="refresh-button" onClick={() => void createAccount()} disabled={creatingAccount}>{creatingAccount ? "Creating…" : "Create paper account"}</button>
         </div>
         {createMessage && <p className="muted small" role="status">{createMessage}</p>}
