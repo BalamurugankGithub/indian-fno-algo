@@ -5,6 +5,7 @@ from enum import Enum
 from pydantic import BaseModel, Field, model_validator
 
 from app.contracts.market_data import Candle, CandleInterval
+from app.contracts.market_tick import MarketTick
 
 
 class PaperOrderSide(str, Enum):
@@ -90,6 +91,15 @@ class PaperExitOrderRequest(BaseModel):
 class PaperCandleProcessRequest(BaseModel):
     account_id: str = Field(min_length=1, max_length=64)
     candle: Candle
+
+
+class PaperQuoteProcessRequest(BaseModel):
+    account_id: str = Field(min_length=1, max_length=64)
+    tick: MarketTick
+
+
+class PaperQuoteExecutionToggle(BaseModel):
+    enabled: bool
 
 
 class PaperOrderView(BaseModel):
