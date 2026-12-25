@@ -33,7 +33,6 @@ from app.ingestion.contract_master import parse_contract_master_csv
 from app.ingestion.provider_instrument_master import parse_provider_instrument_master
 from app.storage.provider_instrument_master import ProviderInstrumentMasterRepository
 from app.ingestion.dhan_instrument_master import fetch_dhan_instrument_master, DhanInstrumentMasterError, DHAN_COMPACT_MASTER_URL
-from app.storage.provider_instrument_master import ProviderInstrumentMasterRepository
 from app.storage.postgres_candles import PostgresCandleRepository
 from app.storage.paper_trading import PaperTradingRepository
 from app.universe import get_enabled_underlyings, load_universe
