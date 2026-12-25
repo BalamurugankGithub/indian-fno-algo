@@ -89,7 +89,7 @@ export default function IndexChartWorkspace() {
       const days = range === "1d" ? 1 : range === "2d" ? 2 : range === "5d" ? 5 : range === "1mo" ? 30 : range === "3mo" ? 90 : rangeDays[interval];
       const { start, end } = localRange(days);
       const params = new URLSearchParams({ instrument_id: instrumentId, interval, start, end, limit: "5000" });
-      const result = await getJson<CandleResponse>(`/api/v1/market-data/candles?${params.toString()}`);
+      const result = await getJson<CandleResponse>(`/api/v1/market-data/history?${params.toString()}`);
       setCandles(result.candles);
       setChartUpdated(new Date());
       if (!result.candles.length) setChartError("No stored candles for this timeframe yet. Candles appear after the Dhan feed has delivered ticks and the candle worker has closed and saved bars. No sample prices are shown.");
