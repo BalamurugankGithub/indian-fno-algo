@@ -160,3 +160,20 @@ footer strong{color:#e7edf7}
 .strategy-paper-bridge .contract-detail-strip{line-height:1.5}
 @media(max-width:700px){.strategy-paper-bridge .replay-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:460px){.strategy-paper-bridge{padding:14px}.strategy-paper-bridge .replay-grid{grid-template-columns:1fr}.strategy-paper-bridge .contract-select-label{grid-column:auto}.strategy-paper-bridge .panel-heading{align-items:flex-start;flex-direction:column}}
+
+
+/* Multi-indicator strategy and backtest workbench */
+.confluence-panel{padding:24px;margin-top:4px}
+.confluence-controls{grid-template-columns:repeat(4,minmax(0,1fr))}
+.confluence-controls .confluence-check{display:flex;flex-direction:row;align-items:center;gap:8px;min-height:40px}
+.confluence-controls .confluence-check input{width:auto;accent-color:#5ad7a4}
+.confluence-controls select:disabled{opacity:.55}
+.confluence-actions{display:grid;grid-template-columns:minmax(150px,1.2fr) minmax(130px,.8fr) minmax(100px,.6fr) minmax(180px,1.3fr);gap:12px;align-items:end;margin:14px 0}
+.confluence-actions label{display:flex;flex-direction:column;gap:7px;color:#9aabc2;font-size:.75rem;font-weight:650;min-width:0}
+.confluence-actions input{width:100%;min-width:0;box-sizing:border-box;border:1px solid #344b68;background:#0b192b;color:#e7edf7;border-radius:8px;padding:10px;font:inherit}
+.confluence-actions button{height:40px}
+.confluence-panel .signal-summary{grid-template-columns:repeat(4,minmax(0,1fr))}
+.confluence-panel .signal-table{min-width:1100px}
+@media(max-width:1000px){.confluence-controls{grid-template-columns:repeat(2,minmax(0,1fr))}.confluence-actions{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:560px){.confluence-panel{padding:16px}.confluence-controls{grid-template-columns:1fr 1fr}.confluence-actions{grid-template-columns:1fr 1fr}.confluence-panel .signal-summary{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:400px){.confluence-controls,.confluence-actions{grid-template-columns:1fr}.confluence-controls .confluence-check{grid-column:auto}}
