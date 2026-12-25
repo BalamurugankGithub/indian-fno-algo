@@ -4,6 +4,7 @@ import StrategyPaperBridge from "./StrategyPaperBridge";
 
 type Account = {
   account_id: string;
+  live_quote_enabled: boolean;
   starting_capital: string;
   available_cash: string;
   realized_pnl_today: string;
@@ -38,8 +39,8 @@ function money(value: string | number | undefined) {
 function dateTime(value?: string | null) {
   return value ? new Date(value).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" }) : "—";
 }
-async function request<T>(path: string): Promise<T> {
-  const response = await fetch(path);
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const response = await fetch(path, init);
   const body = await response.text();
   if (!response.ok) {
     let message = body || `HTTP ${response.status}`;
@@ -58,6 +59,39 @@ export default function PaperTradingMonitor() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [updatedAt, setUpdatedAt] = useState<Date | null>(null);
+  const [quoteToggleLoading, setQuoteToggleLoading] = useState(false);
+  const [quoteToggleError, setQuoteToggleError] = useState("");
+  const [quoteToggleMessage, setQuoteToggleMessage] = useState("");
+
+  async function toggleQuoteExecution() {
+    if (!account) return;
+    const enabled = !account.live_quote_enabled;
+    if (enabled && !window.confirm(
+      "Enable automatic quote-driven paper fills for this account? This remains paper-only, but fresh Dhan quotes may fill pending paper orders when the global worker is enabled."
+    )) return;
+    setQuoteToggleLoading(true);
+    setQuoteToggleError("");
+    setQuoteToggleMessage("");
+    try {
+      const result = await request<{ account_id: string; live_quote_enabled: boolean }>(
+        `/api/v1/paper/accounts/${encodeURIComponent(accountId.trim())}/quote-execution`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ enabled }),
+        },
+      );
+      setAccount(current => current ? { ...current, live_quote_enabled: result.live_quote_enabled } : current);
+      setQuoteToggleMessage(enabled
+        ? "Quote execution enabled for this paper account. Automatic fills still require the Dhan feed and global worker gate."
+        : "Quote execution disabled for this paper account.");
+      setUpdatedAt(new Date());
+    } catch (err) {
+      setQuoteToggleError(err instanceof Error ? err.message : "Unable to update quote execution setting.");
+    } finally {
+      setQuoteToggleLoading(false);
+    }
+  }
 
   async function loadAccount() {
     const id = accountId.trim();
@@ -103,6 +137,20 @@ export default function PaperTradingMonitor() {
             <div><span className="eyebrow">OPEN RISK</span><strong>{money(account.open_risk)}</strong></div>
             <div><span className="eyebrow">OPEN POSITIONS</span><strong>{account.open_positions}</strong></div>
             <div><span className="eyebrow">TOTAL ORDERS</span><strong>{account.total_orders}</strong></div>
+          </div>
+          <div className="paper-subsection quote-execution-settings">
+            <div className="panel-heading">
+              <div><span className="eyebrow">LIVE-DATA PAPER MODE</span><h3>Quote-driven paper execution</h3></div>
+              <span className={`paper-order-status ${account.live_quote_enabled ? "filled" : "pending"}`}>
+                {account.live_quote_enabled ? "ACCOUNT ENABLED" : "ACCOUNT DISABLED"}
+              </span>
+            </div>
+            <p className="muted small">This is an account-level opt-in only. Automatic paper fills also require an active Dhan Data API feed and the server-side <code>DHAN_PAPER_QUOTE_EXECUTION_AUTO_START</code> setting. No broker orders are sent.</p>
+            <button className="refresh-button secondary-action" onClick={() => void toggleQuoteExecution()} disabled={quoteToggleLoading}>
+              {quoteToggleLoading ? "Updating…" : account.live_quote_enabled ? "Disable quote execution" : "Enable quote execution"}
+            </button>
+            {quoteToggleMessage && <p className="muted small" role="status">{quoteToggleMessage}</p>}
+            {quoteToggleError && <div className="notice paper-error" role="alert">{quoteToggleError}</div>}
           </div>
           <PaperReplayWorkflow accountId={accountId.trim()} onRefresh={() => void loadAccount()} />
           <StrategyPaperBridge accountId={accountId.trim()} onRefresh={() => void loadAccount()} positions={positions} pendingExitContractIds={orders.filter(order => order.side === "SELL" && order.status === "PENDING").map(order => order.contract_id)} />
