@@ -40,6 +40,17 @@ NSE_FO_HOLIDAYS = {
     date(2027, 10, 29): "Diwali Laxmi Pujan (Muhurat special session)",
 }
 NSE_FO_SPECIAL_SESSION_DATES = {date(2027, 10, 29)}
+
+def get_exchange_holiday(exchange: Exchange, session_date: date) -> tuple[str, bool] | None:
+    """Return the bundled holiday name and special-session flag for an exchange date."""
+    if exchange != Exchange.NSE:
+        return None
+    holiday = NSE_FO_HOLIDAYS.get(session_date)
+    if holiday is None:
+        return None
+    return holiday, session_date in NSE_FO_SPECIAL_SESSION_DATES
+
+
 INTRADAY_INTERVAL_DURATIONS = {
     CandleInterval.ONE_MINUTE: timedelta(minutes=1),
     CandleInterval.THREE_MINUTES: timedelta(minutes=3),
