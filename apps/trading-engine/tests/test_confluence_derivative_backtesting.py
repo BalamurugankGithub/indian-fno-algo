@@ -107,3 +107,55 @@ def test_confluence_derivative_backtest_rejects_candles_after_expiry():
     request = request.model_copy(update={"strategy": strategy})
     with pytest.raises(ValueError, match="must not extend beyond registered contract expiry"):
         run_confluence_derivative_backtest(request, make_contract())
+
+
+def test_confluence_derivative_backtest_rejects_intraday_candles_before_session_open():
+    request = make_request()
+    invalid_candles = [
+        candle.model_copy(update={
+            "timestamp": datetime(2026, 12, 1, 3, 40, tzinfo=timezone.utc)
+                + timedelta(minutes=5 * index)
+        })
+        for index, candle in enumerate(request.strategy.candles)
+    ]
+    request = request.model_copy(update={
+        "strategy": request.strategy.model_copy(update={"candles": invalid_candles})
+    })
+    with pytest.raises(ValueError, match="start at or after 09:15"):
+        run_confluence_derivative_backtest(request, make_contract())
+
+
+def test_confluence_derivative_backtest_rejects_intraday_candles_ending_after_close():
+    request = make_request()
+    invalid_candles = [
+        candle.model_copy(update={
+            "timestamp": datetime(2026, 12, 1, 10, 0, tzinfo=timezone.utc)
+                + timedelta(minutes=5 * index)
+        })
+        for index, candle in enumerate(request.strategy.candles)
+    ]
+    request = request.model_copy(update={
+        "strategy": request.strategy.model_copy(update={"candles": invalid_candles})
+    })
+    with pytest.raises(ValueError, match="finish by 15:30"):
+        run_confluence_derivative_backtest(request, make_contract())
+
+
+def test_confluence_derivative_backtest_accepts_expiry_day_last_full_five_minute_bar():
+    request = make_request()
+    expiry_day_candles = [
+        candle.model_copy(update={
+            "timestamp": datetime(2027, 1, 28, 9, 0, tzinfo=timezone.utc)
+                + timedelta(minutes=5 * index)
+        })
+        for index, candle in enumerate(request.strategy.candles)
+    ]
+    request = request.model_copy(update={
+        "strategy": request.strategy.model_copy(update={"candles": expiry_day_candles})
+    })
+
+    result = run_confluence_derivative_backtest(request, make_contract())
+
+    assert result["execution_assumptions"]["session"].startswith(
+        "intraday bar-open timestamps validated"
+    )
