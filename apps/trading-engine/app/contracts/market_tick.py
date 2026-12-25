@@ -11,13 +11,13 @@ class MarketTick(BaseModel):
     model_config = ConfigDict(extra="forbid")
     instrument_id: str = Field(min_length=1, max_length=100)
     timestamp: datetime
-    last_price: Decimal = Field(ge=0)
+    last_price: Decimal = Field(gt=0)
     last_quantity: int | None = Field(default=None, ge=0)
     cumulative_volume: int | None = Field(default=None, ge=0)
-    open: Decimal | None = Field(default=None, ge=0)
-    high: Decimal | None = Field(default=None, ge=0)
-    low: Decimal | None = Field(default=None, ge=0)
-    close: Decimal | None = Field(default=None, ge=0)
+    open: Decimal | None = Field(default=None, gt=0)
+    high: Decimal | None = Field(default=None, gt=0)
+    low: Decimal | None = Field(default=None, gt=0)
+    close: Decimal | None = Field(default=None, gt=0)
     open_interest: int | None = Field(default=None, ge=0)
     source: DataSource = DataSource.BROKER
 
@@ -25,10 +25,17 @@ class MarketTick(BaseModel):
     def validate_snapshot(self):
         if self.timestamp.tzinfo is None or self.timestamp.utcoffset() is None:
             raise ValueError("timestamp must include a timezone")
-        if self.high is not None and self.low is not None and self.high < self.low:
-            raise ValueError("high cannot be lower than low")
-        if self.open is not None and self.high is not None and self.open > self.high:
-            raise ValueError("open cannot exceed high")
-        if self.close is not None and self.low is not None and self.close < self.low:
-            raise ValueError("close cannot be lower than low")
+
+        ohlc = (self.open, self.high, self.low, self.close)
+        if any(value is not None for value in ohlc):
+            if any(value is None for value in ohlc):
+                raise ValueError("OHLC snapshot must provide open, high, low and close together")
+            assert self.open is not None and self.high is not None
+            assert self.low is not None and self.close is not None
+            if self.high < max(self.open, self.close, self.low):
+                raise ValueError("high must be greater than or equal to open, close and low")
+            if self.low > min(self.open, self.close, self.high):
+                raise ValueError("low must be less than or equal to open, close and high")
+            if not self.low <= self.last_price <= self.high:
+                raise ValueError("last_price must be within the snapshot high/low range")
         return self
