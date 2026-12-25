@@ -67,6 +67,8 @@ class DhanMarketFeedRunner:
         self._rejected_packets = 0
         self._dropped_ticks = 0
         self._subscribed_count = 0
+        self._connection_count = 0
+        self._reconnect_count = 0
 
     def start(self) -> bool:
         with self._lock:
@@ -127,6 +129,9 @@ class DhanMarketFeedRunner:
 
     def _on_connect(self, _feed) -> None:
         with self._lock:
+            if self._connection_count > 0:
+                self._reconnect_count += 1
+            self._connection_count += 1
             self._status = "CONNECTED"
             self._last_error = None
 
@@ -201,6 +206,8 @@ class DhanMarketFeedRunner:
                 "readiness": self.settings.readiness,
                 "auto_start_enabled": self.settings.auto_start,
                 "subscribed_instruments": self._subscribed_count,
+                "connection_count": self._connection_count,
+                "reconnect_count": self._reconnect_count,
                 "verified_mapping_count": self.tick_service.verified_mapping_count,
                 "accepted_ticks": self._accepted_ticks,
                 "rejected_packets": self._rejected_packets,
