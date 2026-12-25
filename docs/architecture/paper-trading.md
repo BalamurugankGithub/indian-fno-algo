@@ -19,6 +19,8 @@ Paper trading is a simulated ledger backed by PostgreSQL. It is not connected to
 - `POST /api/v1/paper/orders/entry`
 - `POST /api/v1/paper/orders/exit`
 - `POST /api/v1/paper/market-data/process`
+- `POST /api/v1/paper/accounts/{account_id}/quote-execution` (explicit per-account opt-in; disabled by default)
+- `POST /api/v1/paper/market-data/process-quote`
 - `GET /api/v1/paper/accounts/{account_id}`
 - `GET /api/v1/paper/accounts/{account_id}/orders`
 - `GET /api/v1/paper/accounts/{account_id}/positions?open_only=true`
@@ -31,6 +33,8 @@ Entry requests require account ID, unique client order ID, registered contract I
 - Account row locking serializes order fills and risk checks for that account.
 - Unique client order IDs make submission retries idempotent.
 - Strict candle watermarks reject duplicate and out-of-order bars.
+- Quote processing uses a separate per-account/contract receipt-time watermark to reject duplicate and out-of-order snapshots.
+- Quote execution is disabled for every account by default and requires an explicit account-level opt-in. Buys cross the ask; sells cross the bid; fresh displayed depth must cover the full quantity. Slippage is adverse and fill prices are rounded to the contract tick size. Insufficient displayed size leaves an order pending; partial fills are not simulated.
 - Entry risk validation is repeated at fill time, not only at submission time.
 - Risk budgets include daily realized losses and aggregate open risk. Requested lots are rejected if they exceed the permitted size.
 - One open position per account/contract is enforced by a database unique index.
@@ -39,7 +43,7 @@ Entry requests require account ID, unique client order ID, registered contract I
 ## Assumptions and limitations
 
 - Only long options are supported. Futures and short options require margin models and are rejected.
-- The caller is responsible for feeding complete, correctly ordered, canonical candles. Dhan live market data now has a separate bounded quote stream. A pure quote-fill evaluator is available as groundwork: it crosses the ask for buys and bid for sells, checks receipt-time freshness and displayed size, applies adverse slippage, and rounds to the contract tick size. It is not yet connected to the paper ledger or a live paper-fill worker. Candle-driven paper replay remains the only implemented execution path.
+- The caller is responsible for feeding complete, correctly ordered, canonical candles. Dhan live market data now has a separate bounded quote stream and the paper ledger can process a supplied fresh quote for an explicitly opted-in account. The live feed is not yet automatically connected to the paper ledger by a background worker; quote processing is currently an explicit API operation. Candle-driven paper replay remains available as a separate execution path.
 - Paper orders in the candle/replay path are market-style simulated orders. No live quote-based partial fills, queue position, exchange latency or market impact model is implemented yet.
 - Brokerage defaults to ₹20 per order and slippage to 5 basis points; statutory rates default to zero because they must be configured from the applicable current schedule. Configure them before interpreting P&L. The values are simulation assumptions, not broker quotes.
 - Daily risk uses realized paper trade P&L grouped by India market date. Open risk is estimated to the stored stop level; gaps can cause larger losses.
