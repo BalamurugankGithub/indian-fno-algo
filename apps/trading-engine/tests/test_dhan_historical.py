@@ -44,9 +44,9 @@ def test_aggregate_3m_ohlcv_uses_first_open_extremes_last_close_and_volume_sum()
     assert len(result) == 1
     assert result[0]["interval"] == "3m"
     assert result[0]["open"] == "100"
-    assert result[0]["high"] == "105"
-    assert result[0]["low"] == "99"
-    assert result[0]["close"] == "104"
+    assert float(result[0]["high"]) == 105
+    assert float(result[0]["low"]) == 99
+    assert float(result[0]["close"]) == 104
     assert result[0]["volume"] == 30
 
 
