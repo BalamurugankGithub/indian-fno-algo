@@ -30,6 +30,7 @@ def repository():
         connection.execute("DELETE FROM paper_orders WHERE account_id = %s", (ACCOUNT_ID,))
         connection.execute("DELETE FROM paper_market_watermarks WHERE account_id = %s", (ACCOUNT_ID,))
         connection.execute("DELETE FROM paper_quote_watermarks WHERE account_id = %s", (ACCOUNT_ID,))
+        connection.execute("DELETE FROM paper_quote_execution_audit WHERE account_id = %s", (ACCOUNT_ID,))
         connection.execute("DELETE FROM paper_accounts WHERE account_id = %s", (ACCOUNT_ID,))
         connection.execute("DELETE FROM instruments WHERE instrument_id = %s", (CONTRACT_ID,))
         connection.execute(
@@ -57,6 +58,7 @@ def repository():
         connection.execute("DELETE FROM paper_orders WHERE account_id = %s", (ACCOUNT_ID,))
         connection.execute("DELETE FROM paper_market_watermarks WHERE account_id = %s", (ACCOUNT_ID,))
         connection.execute("DELETE FROM paper_quote_watermarks WHERE account_id = %s", (ACCOUNT_ID,))
+        connection.execute("DELETE FROM paper_quote_execution_audit WHERE account_id = %s", (ACCOUNT_ID,))
         connection.execute("DELETE FROM paper_accounts WHERE account_id = %s", (ACCOUNT_ID,))
         connection.execute("DELETE FROM instruments WHERE instrument_id = %s", (CONTRACT_ID,))
 
@@ -809,3 +811,23 @@ def test_quote_processor_rejects_quotes_outside_regular_nse_session(repository, 
             enabled,
             observed_at=received_at,
         )
+
+
+
+def test_quote_execution_opt_in_changes_are_audited(repository):
+    repository.set_quote_execution_enabled(ACCOUNT_ID, True)
+    repository.set_quote_execution_enabled(ACCOUNT_ID, False)
+
+    with psycopg.connect(DATABASE_URL) as connection:
+        rows = connection.execute(
+            """
+            SELECT live_quote_enabled
+            FROM paper_quote_execution_audit
+            WHERE account_id = %s
+            """,
+            (ACCOUNT_ID,),
+        ).fetchall()
+
+    assert len(rows) == 2
+    assert sorted(row[0] for row in rows) == [False, True]
+    assert repository.account_summary(ACCOUNT_ID)["live_quote_enabled"] is False

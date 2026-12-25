@@ -32,6 +32,7 @@ class DhanPaperQuoteWorker:
         self._status = "NOT_STARTED"
         self._seen_quotes = 0
         self._quotes_without_enabled_accounts = 0
+        self._ignored_non_option_quotes = 0
         self._processed_account_quotes = 0
         self._filled_orders = 0
         self._waiting_orders = 0
@@ -57,6 +58,10 @@ class DhanPaperQuoteWorker:
             self._seen_quotes += 1
             self._last_quote_received_at = tick.received_at
             self._last_error = None
+        if tick.instrument_id.endswith(":INDEX"):
+            with self._lock:
+                self._ignored_non_option_quotes += 1
+            return
 
         try:
             account_ids = self.paper_repository.list_quote_enabled_account_ids()
@@ -126,6 +131,7 @@ class DhanPaperQuoteWorker:
                 "status": self._status,
                 "seen_quotes": self._seen_quotes,
                 "quotes_without_enabled_accounts": self._quotes_without_enabled_accounts,
+                "ignored_non_option_quotes": self._ignored_non_option_quotes,
                 "processed_account_quotes": self._processed_account_quotes,
                 "filled_orders": self._filled_orders,
                 "waiting_orders": self._waiting_orders,

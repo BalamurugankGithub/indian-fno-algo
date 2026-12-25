@@ -642,17 +642,26 @@ class PaperTradingRepository:
     def set_quote_execution_enabled(self, account_id: str, enabled: bool) -> dict:
         """Explicitly opt one paper account into or out of quote-driven fills."""
         with psycopg.connect(self.database_url, row_factory=dict_row) as connection:
-            row = connection.execute(
-                """
-                UPDATE paper_accounts
-                SET live_quote_enabled = %s
-                WHERE account_id = %s
-                RETURNING account_id, live_quote_enabled
-                """,
-                (enabled, account_id),
-            ).fetchone()
-            if row is None:
-                raise ValueError("Unknown paper account")
+            with connection.transaction():
+                row = connection.execute(
+                    """
+                    UPDATE paper_accounts
+                    SET live_quote_enabled = %s
+                    WHERE account_id = %s
+                    RETURNING account_id, live_quote_enabled
+                    """,
+                    (enabled, account_id),
+                ).fetchone()
+                if row is None:
+                    raise ValueError("Unknown paper account")
+                connection.execute(
+                    """
+                    INSERT INTO paper_quote_execution_audit (
+                        audit_id, account_id, live_quote_enabled
+                    ) VALUES (%s::uuid, %s, %s)
+                    """,
+                    (str(uuid4()), account_id, enabled),
+                )
         return dict(row)
 
     def process_quote(
