@@ -71,6 +71,7 @@ class DhanMarketFeedRunner:
         self._subscribed_count = 0
         self._connection_count = 0
         self._reconnect_count = 0
+        self._latest_ticks = {}
 
     def start(self) -> bool:
         with self._lock:
@@ -203,7 +204,13 @@ class DhanMarketFeedRunner:
                 self._dropped_ticks += 1
             return
         with self._lock:
+            self._latest_ticks[tick.instrument_id] = tick
             self._accepted_ticks += 1
+
+    def latest_ticks(self) -> list[dict]:
+        \"\"\"Return the latest accepted normalized tick per canonical instrument.\"\"\"
+        with self._lock:
+            return [tick.model_dump(mode=\"json\") for tick in self._latest_ticks.values()]
 
     def get_tick(self, timeout: float | None = None):
         try:
