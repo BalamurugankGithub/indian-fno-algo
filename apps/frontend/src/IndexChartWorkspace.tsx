@@ -111,11 +111,15 @@ export default function IndexChartWorkspace() {
       let from = range === "CUSTOM" ? customStart : rangeStart(range, interval, today);
       const to = range === "CUSTOM" ? customEnd : istDate(today);
       if (range === "1D") from = istDate(new Date(today.getTime() - 7 * 86400000));
+      const todayIstDate = istDate(today);
+      const [todayYear, todayMonth, todayDay] = todayIstDate.split("-").map(Number);
       if (interval === "1w" && (range === "1D" || range === "1W")) {
-        const monday = new Date(today); monday.setDate(monday.getDate() - ((monday.getDay() + 6) % 7)); from = istDate(monday);
+        const utcDay = new Date(Date.UTC(todayYear, todayMonth - 1, todayDay));
+        const monday = new Date(Date.UTC(todayYear, todayMonth - 1, todayDay - ((utcDay.getUTCDay() + 6) % 7)));
+        from = monday.toISOString().slice(0, 10);
       }
       if (interval === "1M" && ["1D", "1W"].includes(range)) {
-        const firstOfMonth = new Date(today.getFullYear(), today.getMonth(), 1); from = istDate(firstOfMonth);
+        from = todayYear + "-" + String(todayMonth).padStart(2, "0") + "-01";
       }
       const params = new URLSearchParams({
         instrument_id: instrumentId, interval,
