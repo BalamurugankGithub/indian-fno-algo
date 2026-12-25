@@ -95,10 +95,17 @@ class DhanCandleIngestionWorker:
 
     def _run(self) -> None:
         try:
-            while not self._stop.is_set():
-                tick = self.feed_runner.get_tick(timeout=0.25)
+            while True:
+                tick = self.feed_runner.get_tick(
+                    timeout=0 if self._stop.is_set() else 0.25
+                )
                 if tick is not None:
                     self._aggregate(tick)
+                    self._flush_closed_bars(datetime.now(timezone.utc))
+                    self._persist_pending()
+                    continue
+                if self._stop.is_set():
+                    break
                 self._flush_closed_bars(datetime.now(timezone.utc))
                 self._persist_pending()
             self._flush_closed_bars(datetime.now(timezone.utc))
