@@ -131,7 +131,7 @@ class PaperTradingRepository:
                     stamp_buy_rate, gst_rate, slippage_bps
                 ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                 ON CONFLICT (account_id) DO NOTHING
-                RETURNING account_id, starting_capital, available_cash
+                RETURNING account_id, starting_capital, available_cash, live_quote_enabled
                 """,
                 (
                     request.account_id, request.starting_capital, request.starting_capital,
@@ -144,7 +144,7 @@ class PaperTradingRepository:
             ).fetchone()
             if row is None:
                 row = connection.execute(
-                    "SELECT account_id, starting_capital, available_cash FROM paper_accounts WHERE account_id = %s",
+                    "SELECT account_id, starting_capital, available_cash, live_quote_enabled FROM paper_accounts WHERE account_id = %s",
                     (request.account_id,),
                 ).fetchone()
                 if Decimal(row["starting_capital"]) != request.starting_capital:
@@ -1017,7 +1017,7 @@ class PaperTradingRepository:
     def account_summary(self, account_id: str) -> dict:
         with psycopg.connect(self.database_url, row_factory=dict_row) as connection:
             account = connection.execute(
-                "SELECT account_id, starting_capital, available_cash FROM paper_accounts WHERE account_id = %s",
+                "SELECT account_id, starting_capital, available_cash, live_quote_enabled FROM paper_accounts WHERE account_id = %s",
                 (account_id,),
             ).fetchone()
             if not account:
@@ -1045,6 +1045,7 @@ class PaperTradingRepository:
             ).fetchone()["total"]
         return {
             "account_id": account["account_id"],
+            "live_quote_enabled": account["live_quote_enabled"],
             "starting_capital": str(account["starting_capital"]),
             "available_cash": str(account["available_cash"]),
             "realized_pnl_today": str(pnl),
