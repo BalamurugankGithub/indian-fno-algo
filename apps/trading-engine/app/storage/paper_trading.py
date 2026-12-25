@@ -467,7 +467,7 @@ class PaperTradingRepository:
                 raise ValueError("Candle must belong to an active registered contract with an enabled underlying")
             if contract.instrument_type != InstrumentType.OPTION:
                 raise ValueError("Paper trading currently supports long option contracts only")
-            validate_derivative_candle_session([candle], candle.interval, paper=True)
+            validate_derivative_candle_session([candle], candle.interval, exchange=contract.exchange, paper=True)
 
             connection.execute(
                 """
