@@ -57,12 +57,16 @@ export default function IndexChartWorkspace() {
   const [chartLoading, setChartLoading] = useState(false);
   const [chartUpdated, setChartUpdated] = useState<Date | null>(null);
   const [coverage, setCoverage] = useState("");
+  const [loadingOlder, setLoadingOlder] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [theme, setTheme] = useState<"dark" | "light">("dark");
   const chartHost = useRef<HTMLDivElement | null>(null);
   const chartRef = useRef<any>(null);
   const seriesRef = useRef<any>(null);
   const lastPriceLineRef = useRef<any>(null);
+  const loadingOlderRef = useRef(false);
+  const olderExhaustedRef = useRef(false);
+  const shouldFitContentRef = useRef(true);
   const candleByTime = useMemo(() => new Map(candles.map(c => [Math.floor(new Date(c.timestamp).getTime() / 1000), c])), [candles]);
 
   const selected = quotes?.quotes.find(q => q.instrument_id === selectedId) ?? quotes?.quotes[0] ?? null;
@@ -86,7 +90,7 @@ export default function IndexChartWorkspace() {
     if (range === "CUSTOM" && (!customStart || !customEnd || customStart > customEnd)) {
       setChartError("Choose a valid custom start and end date."); return;
     }
-    setChartLoading(true); setChartError(""); setHovered(null);
+    setChartLoading(true); setChartError(""); setHovered(null); setCoverage(""); shouldFitContentRef.current = true; olderExhaustedRef.current = false; setCandles([]);
     try {
       const today = new Date();
       let from = range === "CUSTOM" ? customStart : rangeStart(range, interval, today);
@@ -157,6 +161,7 @@ export default function IndexChartWorkspace() {
       seriesRef.current = chart.addSeries(BarSeries, { ...common, upColor: "#26a69a", downColor: "#ef5350", openVisible: true, thinBars: false });
     }
     const current = seriesRef.current;
+    const visibleRange = chart.timeScale().getVisibleRange();
     current.setData(candles.map(c => {
       const time = Math.floor(new Date(c.timestamp).getTime() / 1000);
       if (mode === "line") return { time, value: Number(c.close) };
@@ -166,7 +171,12 @@ export default function IndexChartWorkspace() {
       try { current.removePriceLine(lastPriceLineRef.current); } catch { /* previous series was removed */ }
       lastPriceLineRef.current = null;
     }
-    chart.timeScale().fitContent();
+    if (shouldFitContentRef.current || !visibleRange) {
+      chart.timeScale().fitContent();
+      shouldFitContentRef.current = false;
+    } else {
+      try { chart.timeScale().setVisibleRange(visibleRange); } catch { /* preserve prior viewport when possible */ }
+    }
     const crosshair = (param: any) => {
       if (!param?.time || !param.seriesData) { setHovered(null); return; }
       const stamp = typeof param.time === "number" ? param.time : null;
@@ -175,6 +185,59 @@ export default function IndexChartWorkspace() {
     chart.subscribeCrosshairMove(crosshair);
     return () => chart.unsubscribeCrosshairMove(crosshair);
   }, [candles, mode, theme, latest, candleByTime]);
+
+  useEffect(() => {
+    const chart = chartRef.current;
+    if (!chart || candles.length === 0) return;
+    const onVisibleRange = async (logicalRange: any) => {
+      if (!logicalRange || logicalRange.from > 5 || loadingOlderRef.current || olderExhaustedRef.current) return;
+      const oldest = candles[0];
+      const oldestDate = istDate(new Date(oldest.timestamp));
+      const dailySource = interval === "1d" || interval === "1w" || interval === "1M";
+      const maxDays = dailySource ? 365 : 90;
+      const previousEnd = new Date(oldestDate + "T00:00:00+05:30");
+      previousEnd.setDate(previousEnd.getDate() - 1);
+      const endDate = istDate(previousEnd);
+      const previousStart = new Date(endDate + "T00:00:00+05:30");
+      previousStart.setDate(previousStart.getDate() - (maxDays - 1));
+      let startDate = istDate(previousStart);
+      const earliest = dailySource ? "1990-07-03" : istDate(new Date(Date.now() - 365 * 5 * 86400000));
+      if (startDate < earliest) startDate = earliest;
+      if (endDate < startDate || oldestDate <= earliest) { olderExhaustedRef.current = true; return; }
+      loadingOlderRef.current = true;
+      setLoadingOlder(true);
+      try {
+        const params = new URLSearchParams({
+          instrument_id: instrumentId, interval,
+          start: toIsoIst(startDate), end: toIsoIst(endDate, true),
+        });
+        const result = await getJson<CandleResponse>("/api/v1/market-data/history?" + params.toString());
+        const olderCandles = result.candles.filter(c => new Date(c.timestamp).getTime() < new Date(oldest.timestamp).getTime());
+        if (!olderCandles.length) {
+          olderExhaustedRef.current = true;
+          setChartError("Dhan has no earlier candles available for this instrument and timeframe.");
+          return;
+        }
+        shouldFitContentRef.current = false;
+        setCandles(current => {
+          const merged = new Map(current.map(c => [c.timestamp, c]));
+          olderCandles.forEach(c => merged.set(c.timestamp, c));
+          return [...merged.values()].sort((a, b) => a.timestamp.localeCompare(b.timestamp));
+        });
+        const coverageStart = result.available_history_start ? new Date(result.available_history_start).toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata" }) : "";
+        const coverageEnd = result.available_history_end ? new Date(result.available_history_end).toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata" }) : "";
+        if (coverageStart && coverageEnd) setCoverage(coverageStart + " – " + coverageEnd + " · " + result.request_batches + " batches");
+      } catch (error) {
+        olderExhaustedRef.current = true;
+        setChartError(error instanceof Error ? error.message : "Unable to load older Dhan candles.");
+      } finally {
+        loadingOlderRef.current = false;
+        setLoadingOlder(false);
+      }
+    };
+    chart.timeScale().subscribeVisibleLogicalRangeChange(onVisibleRange);
+    return () => chart.timeScale().unsubscribeVisibleLogicalRangeChange(onVisibleRange);
+  }, [candles, interval, instrumentId]);
 
   useEffect(() => {
     const series = seriesRef.current;
@@ -239,7 +302,7 @@ export default function IndexChartWorkspace() {
         <strong>{selected?.display_name ?? "NIFTY 50"} · NSE</strong><span>{activeBar ? new Date(activeBar.timestamp).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", dateStyle: "medium", timeStyle: "medium" }) + " IST" : "Move crosshair over a candle"}</span>
         <span>O <b>{fmt(activeBar?.open)}</b></span><span>H <b>{fmt(activeBar?.high)}</b></span><span>L <b>{fmt(activeBar?.low)}</b></span><span>C <b>{fmt(activeBar?.close)}</b></span><span>Vol <b>{fmt(activeBar?.volume, 0)}</b></span>
       </div>
-      {chartLoading && <div className="chart-message">Loading genuine {interval} candles from DhanHQ…</div>}
+      {chartLoading && <div className="chart-message">Loading genuine {interval.toUpperCase()} candles from DhanHQ…</div>}{loadingOlder && <div className="chart-message">Loading older historical candles…</div>}
       {chartError && !chartLoading && <div className="chart-error" role="alert">{chartError}</div>}
       <div className={`index-chart-canvas ${theme}`} ref={chartHost} />
       <div className="index-chart-toolbar range-toolbar">
