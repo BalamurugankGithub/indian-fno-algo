@@ -17,7 +17,7 @@ from app.providers.replay import PostgresCandleReplayProvider
 from app.providers.registry import MarketDataProviderRegistry
 from app.providers.dhan import DhanSettings
 from app.contracts.backtesting import BacktestRequest, ConfluenceBacktestRequest
-from app.contracts.derivative_backtesting import DerivativeBacktestRequest, ConfluenceDerivativeBacktestRequest, ConfluenceDerivativeBacktestRequest
+from app.contracts.derivative_backtesting import DerivativeBacktestRequest, ConfluenceDerivativeBacktestRequest
 from app.contracts.strategy_signals import StrategySignalRequest, ConfluenceStrategyRequest
 from app.contracts.risk import PositionSizingRequest
 from app.contracts.paper_trading import (
@@ -30,7 +30,6 @@ from app.contracts.paper_trading import (
 from app.risk.position_sizing import calculate_position_size
 from app.backtesting.engine import run_ema_crossover_backtest
 from app.backtesting.confluence import run_confluence_backtest
-from app.backtesting.confluence_derivatives import run_confluence_derivative_backtest
 from app.backtesting.confluence_derivatives import run_confluence_derivative_backtest
 from app.backtesting.derivatives import run_long_option_backtest
 from app.strategies.ema_crossover import generate_ema_crossover_signals
@@ -787,28 +786,6 @@ def run_backtest(request: BacktestRequest) -> dict:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except psycopg.Error as exc:
         raise HTTPException(status_code=503, detail="Backtest market-data query failed") from exc
-
-
-@app.post("/api/v1/backtests/derivatives/confluence/run")
-def run_confluence_option_backtest(request: ConfluenceDerivativeBacktestRequest) -> dict:
-    """Run a lot-sized confluence backtest using registered option contract metadata."""
-    enabled = {item.symbol for item in get_enabled_underlyings()}
-    try:
-        repository = PostgresCandleRepository()
-        contract = repository.get_contract(request.contract_id)
-        if contract is None:
-            raise HTTPException(status_code=404, detail="Unknown registered derivative contract")
-        if contract.underlying_symbol not in enabled:
-            raise HTTPException(status_code=404, detail="Contract underlying is not enabled")
-        return run_confluence_derivative_backtest(request, contract)
-    except HTTPException:
-        raise
-    except ValueError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
-    except RuntimeError as exc:
-        raise HTTPException(status_code=503, detail=str(exc)) from exc
-    except psycopg.Error as exc:
-        raise HTTPException(status_code=503, detail="Confluence derivative backtest contract lookup failed") from exc
 
 
 @app.post("/api/v1/backtests/derivatives/confluence/run")
