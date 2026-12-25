@@ -42,6 +42,7 @@ from app.storage.postgres_candles import PostgresCandleRepository
 from app.storage.paper_trading import PaperTradingRepository
 from app.universe import get_enabled_underlyings, load_universe
 from app.jobs.contract_lifecycle import daily_contract_lifecycle_scheduler
+from app.jobs.dhan_master_refresh import daily_dhan_master_refresh_scheduler
 
 class ProviderInstrumentReviewRequest(BaseModel):
     row_numbers: list[int] = Field(min_length=1, max_length=5000)
@@ -57,20 +58,25 @@ class ProviderInstrumentRevocationRequest(BaseModel):
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    """Start optional daily contract maintenance without blocking API startup."""
-    task = None
-    enabled = os.getenv("CONTRACT_LIFECYCLE_AUTO_MAINTENANCE_ENABLED", "false").strip().lower()
-    if enabled in {"1", "true", "yes", "on"}:
-        task = asyncio.create_task(daily_contract_lifecycle_scheduler())
+    """Start independently configurable reference-data maintenance tasks."""
+    tasks = []
+    contract_enabled = os.getenv(
+        "CONTRACT_LIFECYCLE_AUTO_MAINTENANCE_ENABLED", "false"
+    ).strip().lower()
+    dhan_master_enabled = os.getenv(
+        "DHAN_MASTER_AUTO_REFRESH_ENABLED", "false"
+    ).strip().lower()
+    if contract_enabled in {"1", "true", "yes", "on"}:
+        tasks.append(asyncio.create_task(daily_contract_lifecycle_scheduler()))
+    if dhan_master_enabled in {"1", "true", "yes", "on"}:
+        tasks.append(asyncio.create_task(daily_dhan_master_refresh_scheduler()))
     try:
         yield
     finally:
-        if task is not None:
+        for task in tasks:
             task.cancel()
-            try:
-                await task
-            except asyncio.CancelledError:
-                pass
+        if tasks:
+            await asyncio.gather(*tasks, return_exceptions=True)
 
 
 app = FastAPI(

@@ -124,3 +124,15 @@ not concurrently process the same maintenance run.
 
 Expiry maintenance does not settle or close existing paper positions. Position
 expiry settlement requires a separately validated settlement-price workflow.
+
+
+## Scheduled Dhan instrument reference refresh
+
+The optional Dhan public instrument-master refresh downloads the official
+compact CSV at startup and daily at 05:45 Asia/Kolkata when
+`DHAN_MASTER_AUTO_REFRESH_ENABLED=true`. It uses the public reference-data
+endpoint and does not require a Dhan Data API subscription or live-feed
+credentials. Identical SHA-256 content reuses the existing staged import.
+Changed content is stored as `PENDING_REVIEW` / `UNVERIFIED_SOURCE`;
+the scheduler never reconciles, verifies, or activates provider mappings.
+Refresh failures are logged and retried at the next scheduled run.
