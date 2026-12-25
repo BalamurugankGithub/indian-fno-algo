@@ -17,7 +17,7 @@ from app.contracts.market_data_replay import PaperMarketDataReplayRequest
 from app.providers.replay import PostgresCandleReplayProvider
 from app.providers.registry import MarketDataProviderRegistry
 from app.providers.dhan import DhanSettings
-from app.contracts.backtesting import BacktestRequest, ConfluenceBacktestRequest
+from app.contracts.backtesting import BacktestRequest, ConfluenceBacktestRequest, ConfluenceWalkForwardRequest
 from app.contracts.derivative_backtesting import DerivativeBacktestRequest, ConfluenceDerivativeBacktestRequest
 from app.contracts.strategy_signals import StrategySignalRequest, ConfluenceStrategyRequest
 from app.contracts.risk import PositionSizingRequest
@@ -31,6 +31,7 @@ from app.contracts.paper_trading import (
 from app.risk.position_sizing import calculate_position_size
 from app.backtesting.engine import run_ema_crossover_backtest
 from app.backtesting.confluence import run_confluence_backtest
+from app.backtesting.confluence_walk_forward import run_confluence_walk_forward
 from app.backtesting.confluence_derivatives import run_confluence_derivative_backtest
 from app.backtesting.derivatives import run_long_option_backtest
 from app.strategies.ema_crossover import generate_ema_crossover_signals
@@ -817,6 +818,15 @@ def run_backtest(request: BacktestRequest) -> dict:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except psycopg.Error as exc:
         raise HTTPException(status_code=503, detail="Backtest market-data query failed") from exc
+
+
+@app.post("/api/v1/backtests/confluence/walk-forward")
+def run_confluence_walk_forward_backtest(request: ConfluenceWalkForwardRequest) -> dict:
+    """Select confluence parameters in training windows and evaluate on later windows."""
+    try:
+        return run_confluence_walk_forward(request)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
 @app.post("/api/v1/backtests/derivatives/confluence/run")
