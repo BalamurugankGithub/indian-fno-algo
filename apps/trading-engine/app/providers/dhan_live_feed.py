@@ -208,9 +208,9 @@ class DhanMarketFeedRunner:
             self._accepted_ticks += 1
 
     def latest_ticks(self) -> list[dict]:
-        \"\"\"Return the latest accepted normalized tick per canonical instrument.\"\"\"
+        """Return the latest accepted normalized tick per canonical instrument."""
         with self._lock:
-            return [tick.model_dump(mode=\"json\") for tick in self._latest_ticks.values()]
+            return [tick.model_dump(mode="json") for tick in self._latest_ticks.values()]
 
     def get_tick(self, timeout: float | None = None):
         try:
