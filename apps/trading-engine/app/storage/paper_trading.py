@@ -664,6 +664,8 @@ class PaperTradingRepository:
         if now.tzinfo is None or now.utcoffset() is None:
             raise ValueError("observed_at must include a timezone")
         now = now.astimezone(timezone.utc)
+        if tick.timestamp > now + timedelta(seconds=2):
+            raise ValueError("Quote provider timestamp is in the future")
         if tick.received_at is None:
             raise ValueError("Quote must include a local receipt timestamp")
         received_at = tick.received_at.astimezone(timezone.utc)
