@@ -1,50 +1,10 @@
 """Lot-sized derivative wrapper for the confluence strategy backtest."""
-from datetime import datetime, time, timedelta
-from zoneinfo import ZoneInfo
+from datetime import datetime
 
 from app.backtesting.confluence import run_confluence_backtest
-from app.contracts.backtesting import ConfluenceBacktestRequest
 from app.contracts.derivative_backtesting import ConfluenceDerivativeBacktestRequest
-from app.contracts.market_data import CandleInterval, Instrument, InstrumentType
-
-INDIA = ZoneInfo("Asia/Kolkata")
-SESSION_OPEN = time(9, 15)
-SESSION_CLOSE = time(15, 30)
-INTRADAY_INTERVALS = {
-    CandleInterval.ONE_MINUTE: timedelta(minutes=1),
-    CandleInterval.THREE_MINUTES: timedelta(minutes=3),
-    CandleInterval.FIVE_MINUTES: timedelta(minutes=5),
-    CandleInterval.FIFTEEN_MINUTES: timedelta(minutes=15),
-    CandleInterval.THIRTY_MINUTES: timedelta(minutes=30),
-    CandleInterval.ONE_HOUR: timedelta(hours=1),
-}
-
-
-def _validate_derivative_candle_session(request: ConfluenceDerivativeBacktestRequest) -> None:
-    """Validate intraday bar-open timestamps against regular India market hours.
-
-    Daily bars are intentionally exempt because vendors use different daily-bar
-    timestamp conventions. This validates clock boundaries, not exchange holidays
-    or special sessions.
-    """
-    interval = request.strategy.interval
-    duration = INTRADAY_INTERVALS.get(interval)
-    if duration is None:
-        return
-
-    for candle in request.strategy.candles:
-        local_start = candle.timestamp.astimezone(INDIA)
-        local_end = local_start + duration
-        if local_start.time() < SESSION_OPEN:
-            raise ValueError(
-                "Intraday derivative candles must start at or after 09:15 Asia/Kolkata"
-            )
-        if local_end.time() > SESSION_CLOSE or (
-            local_end.date() != local_start.date()
-        ):
-            raise ValueError(
-                "Intraday derivative candles must finish by 15:30 Asia/Kolkata"
-            )
+from app.contracts.market_data import Instrument, InstrumentType
+from app.market_session import validate_derivative_candle_session
 
 
 def run_confluence_derivative_backtest(
@@ -70,7 +30,7 @@ def run_confluence_derivative_backtest(
         raise ValueError(
             "Backtest candles must not extend beyond registered contract expiry; expiry settlement is not simulated"
         )
-    _validate_derivative_candle_session(request)
+    validate_derivative_candle_session(request.strategy.candles, request.strategy.interval)
 
     quantity = request.lots * contract.lot_size
     result = run_confluence_backtest(ConfluenceBacktestRequest(
