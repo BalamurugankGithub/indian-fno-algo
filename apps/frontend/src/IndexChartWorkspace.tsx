@@ -32,7 +32,7 @@ async function getJson<T>(url: string): Promise<T> {
 
 function rangeStart(range: RangeKey, interval: string, today: Date): string {
   const d = new Date(today);
-  if (range === "ALL") return interval === "1d" || interval === "1w" || interval === "1M" ? "1996-01-01" : istDate(new Date(today.getTime() - 365 * 5 * 86400000));
+  if (range === "ALL") return interval === "1d" || interval === "1w" || interval === "1M" ? "1990-07-03" : istDate(new Date(today.getTime() - 365 * 5 * 86400000));
   const days: Record<string, number> = { "1D": 7, "1W": 7, "1M": 31, "3M": 92, "6M": 184, "1Y": 366, "3Y": 1096, "5Y": 1827 };
   d.setDate(d.getDate() - (days[range] ?? 7));
   return istDate(d);
@@ -47,7 +47,7 @@ export default function IndexChartWorkspace() {
   const [interval, setInterval] = useState<(typeof intervals)[number]>("5m");
   const [mode, setMode] = useState<ChartMode>("candles");
   const [range, setRange] = useState<RangeKey>("1W");
-  const [customStart, setCustomStart] = useState("2026-01-01");
+  const [customStart, setCustomStart] = useState(istDate(new Date(Date.now() - 30 * 86400000)));
   const [customEnd, setCustomEnd] = useState(istDate(new Date()));
   const [goToDate, setGoToDate] = useState("");
   const [candles, setCandles] = useState<Candle[]>([]);
@@ -192,7 +192,7 @@ export default function IndexChartWorkspace() {
     if (!goToDate || !chartRef.current) return;
     const from = Math.floor(new Date(`${goToDate}T00:00:00+05:30`).getTime() / 1000);
     const to = from + 86400;
-    try { chartRef.current.timeScale().setVisibleRange({ from, to }); } catch { setChartError("The selected date is outside the candles currently loaded."); }
+    try { chartRef.current.timeScale().setVisibleRange({ from: from as any, to: to as any }); } catch { setChartError("The selected date is outside the candles currently loaded."); }
   };
   const toggleFullscreen = async () => {
     const node = chartHost.current?.parentElement;
