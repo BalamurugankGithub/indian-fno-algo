@@ -1,7 +1,9 @@
 """Persistence and verified resolution for broker/provider instrument identifiers.
 
-Provider tokens are opaque. Only explicitly verified, active mappings may be
-used to translate provider events into canonical instrument identities.
+Provider tokens are opaque. This repository can store candidate mappings, but it
+cannot certify them. Only a separate trusted provider-master verification
+process may set verified_at; until that process exists, saved mappings remain
+ineligible for feed-event resolution.
 """
 import os
 from datetime import datetime
@@ -31,14 +33,15 @@ class ProviderInstrumentMappingRepository:
         exchange_segment: str,
         provider_security_id: str,
         *,
-        verified_at: datetime | None = None,
         is_active: bool = True,
     ) -> dict[str, Any]:
-        """Insert or update one provider-to-canonical mapping.
+        """Store or update an unverified candidate mapping.
 
-        Passing verified_at is an explicit assertion by the caller that the
-        token was checked against an authoritative provider instrument master.
-        Unverified mappings are stored but cannot resolve incoming feed events.
+        Verification is deliberately not accepted as a caller-supplied
+        timestamp. A future trusted instrument-master ingestion workflow must
+        own the transition to verified_at != NULL. Re-saving a candidate
+        always clears any previous verification so changed token data cannot
+        inherit stale verification.
         """
         values = (
             self._required(provider_id, "provider_id").upper(),
@@ -52,17 +55,17 @@ class ProviderInstrumentMappingRepository:
                 INSERT INTO provider_instrument_mappings (
                     provider_id, instrument_id, exchange_segment,
                     provider_security_id, verified_at, is_active
-                ) VALUES (%s, %s, %s, %s, %s, %s)
+                ) VALUES (%s, %s, %s, %s, NULL, %s)
                 ON CONFLICT (provider_id, instrument_id) DO UPDATE SET
                     exchange_segment = EXCLUDED.exchange_segment,
                     provider_security_id = EXCLUDED.provider_security_id,
-                    verified_at = EXCLUDED.verified_at,
+                    verified_at = NULL,
                     is_active = EXCLUDED.is_active,
                     updated_at = NOW()
                 RETURNING provider_id, instrument_id, exchange_segment,
                           provider_security_id, is_active, verified_at
                 """,
-                (*values, verified_at, is_active),
+                (*values, is_active),
             ).fetchone()
         return dict(row)
 
