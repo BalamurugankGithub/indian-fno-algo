@@ -46,6 +46,12 @@ class ProviderInstrumentReviewRequest(BaseModel):
     acknowledge_unsigned_source: bool = False
 
 
+class ProviderInstrumentRevocationRequest(BaseModel):
+    provider_id: str = Field(min_length=1, max_length=40)
+    instrument_id: str = Field(min_length=1, max_length=100)
+    rationale: str = Field(min_length=10, max_length=1000)
+
+
 app = FastAPI(
     title="Indian F&O Quant Engine",
     version="0.4.0",
@@ -388,6 +394,38 @@ def verify_provider_instrument_master_rows(
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except psycopg.Error as exc:
         raise HTTPException(status_code=409, detail="Verification transaction failed; no mappings were activated") from exc
+
+
+
+@app.post("/api/v1/provider-instrument-masters/mappings/revoke")
+def revoke_provider_instrument_mapping(
+    review: ProviderInstrumentRevocationRequest,
+    request: Request,
+) -> dict:
+    """Revoke an active verified mapping through the audited operator-review gate."""
+    expected_token = os.getenv("INSTRUMENT_MASTER_REVIEW_TOKEN", "")
+    supplied_token = request.headers.get("x-review-token", "")
+    if not expected_token or not supplied_token or not hmac.compare_digest(expected_token, supplied_token):
+        raise HTTPException(status_code=503 if not expected_token else 403,
+                            detail="Instrument-master review is not configured or reviewer authentication failed")
+    reviewed_by = request.headers.get("x-reviewed-by", "").strip()
+    if not reviewed_by or len(reviewed_by) > 120:
+        raise HTTPException(status_code=422, detail="X-Reviewed-By header is required (max 120 characters)")
+    try:
+        return ProviderInstrumentMasterRepository().revoke_mapping(
+            provider_id=review.provider_id.strip().upper(),
+            instrument_id=review.instrument_id.strip(),
+            reviewed_by=reviewed_by,
+            rationale=review.rationale,
+        )
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except psycopg.Error as exc:
+        raise HTTPException(status_code=409, detail="Revocation transaction failed; mapping state was not changed") from exc
 
 
 @app.get("/api/v1/provider-instrument-masters/{import_id}/reconciliation")

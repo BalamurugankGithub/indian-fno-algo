@@ -184,3 +184,62 @@ def test_verification_endpoint_returns_approved_audit_result(monkeypatch):
     assert response.json()["trust_status"] == "OFFICIAL_HTTPS_UNSIGNED"
     assert response.json()["verification_method"] == "OPERATOR_REVIEW"
     assert response.json()["verification_performed"] is True
+
+
+def test_mapping_revocation_is_disabled_without_review_secret(monkeypatch):
+    monkeypatch.delenv("INSTRUMENT_MASTER_REVIEW_TOKEN", raising=False)
+    response = client.post(
+        "/api/v1/provider-instrument-masters/mappings/revoke",
+        json={
+            "provider_id": "DHAN",
+            "instrument_id": "NSE:NIFTY:CONTRACT",
+            "rationale": "Provider token is no longer valid",
+        },
+        headers={"X-Reviewed-By": "operator", "X-Review-Token": "anything"},
+    )
+    assert response.status_code == 503
+
+
+def test_mapping_revocation_rejects_invalid_review_token(monkeypatch):
+    monkeypatch.setenv("INSTRUMENT_MASTER_REVIEW_TOKEN", "server-side-secret")
+    response = client.post(
+        "/api/v1/provider-instrument-masters/mappings/revoke",
+        json={
+            "provider_id": "DHAN",
+            "instrument_id": "NSE:NIFTY:CONTRACT",
+            "rationale": "Provider token is no longer valid",
+        },
+        headers={"X-Reviewed-By": "operator", "X-Review-Token": "wrong"},
+    )
+    assert response.status_code == 403
+
+
+def test_mapping_revocation_returns_audited_result(monkeypatch):
+    monkeypatch.setenv("INSTRUMENT_MASTER_REVIEW_TOKEN", "server-side-secret")
+    captured = {}
+
+    def revoke(self, **kwargs):
+        captured.update(kwargs)
+        return {
+            "status": "REVOKED",
+            "provider_id": kwargs["provider_id"],
+            "instrument_id": kwargs["instrument_id"],
+            "reviewed_by": kwargs["reviewed_by"],
+            "mapping": {"is_active": False, "verified_at": "2026-12-25T00:00:00Z"},
+        }
+
+    monkeypatch.setattr(ProviderInstrumentMasterRepository, "revoke_mapping", revoke)
+    response = client.post(
+        "/api/v1/provider-instrument-masters/mappings/revoke",
+        json={
+            "provider_id": "dhan",
+            "instrument_id": "NSE:NIFTY:CONTRACT",
+            "rationale": "Provider token is no longer valid",
+        },
+        headers={"X-Reviewed-By": "reviewer-1", "X-Review-Token": "server-side-secret"},
+    )
+    assert response.status_code == 200
+    assert response.json()["status"] == "REVOKED"
+    assert response.json()["mapping"]["is_active"] is False
+    assert captured["provider_id"] == "DHAN"
+    assert captured["reviewed_by"] == "reviewer-1"
