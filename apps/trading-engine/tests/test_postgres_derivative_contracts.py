@@ -18,10 +18,12 @@ CONTRACT_ID = "NSE:NIFTY:2027-01-28:25000:CE"
 def repository():
     repo = PostgresCandleRepository(DATABASE_URL)
     with psycopg.connect(DATABASE_URL) as connection:
+        connection.execute("DELETE FROM instrument_lifecycle_audit WHERE instrument_id = %s", (CONTRACT_ID,))
         connection.execute("DELETE FROM candles WHERE instrument_id = %s", (CONTRACT_ID,))
         connection.execute("DELETE FROM instruments WHERE instrument_id = %s", (CONTRACT_ID,))
     yield repo
     with psycopg.connect(DATABASE_URL) as connection:
+        connection.execute("DELETE FROM instrument_lifecycle_audit WHERE instrument_id = %s", (CONTRACT_ID,))
         connection.execute("DELETE FROM candles WHERE instrument_id = %s", (CONTRACT_ID,))
         connection.execute("DELETE FROM instruments WHERE instrument_id = %s", (CONTRACT_ID,))
 
