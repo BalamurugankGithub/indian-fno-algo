@@ -72,6 +72,8 @@ class DhanMarketFeedRunner:
         self._connection_count = 0
         self._reconnect_count = 0
         self._latest_ticks = {}
+        self._base_instrument_ids: set[str] = set()
+        self._option_chain_instrument_ids: set[str] = set()
 
     def start(self) -> bool:
         with self._lock:
@@ -93,13 +95,16 @@ class DhanMarketFeedRunner:
         enabled = get_enabled_underlyings()
         active_ids = self.instrument_repository.get_active_instrument_ids(enabled)
         self.tick_service.refresh_verified_mappings(active_ids)
+        base_instrument_ids = {
+            f"{item.exchange}:{item.symbol}:INDEX" for item in enabled
+        }
         instruments = self.tick_service.subscription_instruments(
-            request_code=MarketFeed.Full
+            request_code=MarketFeed.Full, instrument_ids=base_instrument_ids
         )
-        if not instruments:
+        if len(instruments) != len(base_instrument_ids):
             with self._lock:
-                self._status = "WAITING_FOR_VERIFIED_MAPPINGS"
-                self._subscribed_count = 0
+                self._status = "WAITING_FOR_VERIFIED_INDEX_MAPPINGS"
+                self._subscribed_count = len(instruments)
             return False
         if len(instruments) > self.MAX_SUBSCRIPTIONS:
             with self._lock:
@@ -122,6 +127,8 @@ class DhanMarketFeedRunner:
         )
         with self._lock:
             self._feed = feed
+            self._base_instrument_ids = set(base_instrument_ids)
+            self._option_chain_instrument_ids.clear()
             self._subscribed_count = len(instruments)
             self._status = "CONNECTING"
             self._last_error = None
@@ -212,6 +219,49 @@ class DhanMarketFeedRunner:
         with self._lock:
             return [tick.model_dump(mode="json") for tick in self._latest_ticks.values()]
 
+    def set_option_chain_instruments(self, instrument_ids: set[str]) -> list[str]:
+        """Replace the active option-chain subscription with verified canonical IDs."""
+        requested = {value.strip() for value in instrument_ids if isinstance(value, str) and value.strip()}
+        if not requested:
+            raise ValueError("At least one option contract is required")
+        with self._lock:
+            if self._status != "CONNECTED" or self._feed is None:
+                raise RuntimeError("Dhan market feed is not connected")
+            if requested & self._base_instrument_ids:
+                raise ValueError("Index instruments are managed by the base feed")
+            if len(self._base_instrument_ids) + len(requested) > self.MAX_SUBSCRIPTIONS:
+                raise ValueError(
+                    f"Option chain would exceed the safe subscription limit of {self.MAX_SUBSCRIPTIONS}"
+                )
+            current = set(self._option_chain_instrument_ids)
+            if requested == current:
+                return sorted(requested)
+
+        additions = self.tick_service.subscription_instruments(
+            request_code=MarketFeed.Full, instrument_ids=requested
+        )
+        if len(additions) != len(requested):
+            raise ValueError("One or more option contracts have no active verified Dhan mapping")
+
+        removals = self.tick_service.subscription_instruments(
+            request_code=MarketFeed.Full, instrument_ids=current
+        ) if current else []
+        with self._lock:
+            feed = self._feed
+            if feed is None or self._status != "CONNECTED":
+                raise RuntimeError("Dhan market feed disconnected during option-chain subscription")
+            if removals:
+                feed.unsubscribe_symbols(removals)
+            feed.subscribe_symbols(additions)
+            self._option_chain_instrument_ids = requested
+            self._subscribed_count = len(self._base_instrument_ids) + len(requested)
+        return sorted(requested)
+
+    @property
+    def option_chain_instrument_ids(self) -> set[str]:
+        with self._lock:
+            return set(self._option_chain_instrument_ids)
+
     def get_tick(self, timeout: float | None = None):
         try:
             return self._ticks.get(timeout=timeout)
@@ -233,7 +283,9 @@ class DhanMarketFeedRunner:
                 "readiness": self.settings.readiness,
                 "auto_start_enabled": self.settings.auto_start,
                 "subscribed_instruments": self._subscribed_count,
-                "subscription_mode": "FULL_DEPTH",
+                "base_index_subscriptions": len(self._base_instrument_ids),
+                "option_chain_subscriptions": len(self._option_chain_instrument_ids),
+                "subscription_mode": "SELECTIVE_FULL_DEPTH",
                 "connection_count": self._connection_count,
                 "reconnect_count": self._reconnect_count,
                 "verified_mapping_count": self.tick_service.verified_mapping_count,
