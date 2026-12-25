@@ -33,6 +33,7 @@ def test_pipeline_normalizes_provider_and_accepts_verified_fresh_tick():
     assert pipeline.provider_id == "DHAN"
     assert accepted.instrument_id == NIFTY
     assert accepted.timestamp.tzinfo == timezone.utc
+    assert accepted.received_at == NOW
 
 
 def test_unverified_tick_does_not_advance_quality_watermark():

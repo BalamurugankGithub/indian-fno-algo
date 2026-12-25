@@ -1,6 +1,6 @@
 """Consume normalized Dhan ticks, aggregate candles and persist them safely."""
 from collections import deque
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from threading import Event, RLock, Thread
 from time import monotonic, sleep
 
@@ -24,6 +24,7 @@ class DhanCandleIngestionWorker:
     DEFAULT_BATCH_SIZE = 500
     INITIAL_RETRY_SECONDS = 1.0
     MAX_RETRY_SECONDS = 30.0
+    MAX_LAST_TRADE_AGE = timedelta(seconds=10)
 
     def __init__(
         self,
@@ -57,6 +58,7 @@ class DhanCandleIngestionWorker:
         self._persisted_candles = 0
         self._failed_batches = 0
         self._rejected_candles = 0
+        self._stale_trade_ticks = 0
         self._last_error: str | None = None
         self._next_retry_at = 0.0
         self._retry_delay = self.INITIAL_RETRY_SECONDS
@@ -74,6 +76,15 @@ class DhanCandleIngestionWorker:
         return True
 
     def _aggregate(self, tick) -> None:
+        # Dhan Full packets can carry a recently updated order book while LTT
+        # still refers to an old trade. Do not turn that stale trade price into
+        # a new historical candle; quote consumers receive it on a separate queue.
+        if tick.received_at is not None:
+            received_at = tick.received_at.astimezone(timezone.utc)
+            if tick.timestamp < received_at - self.MAX_LAST_TRADE_AGE:
+                with self._lock:
+                    self._stale_trade_ticks += 1
+                return
         for aggregator in self.aggregators.values():
             self._pending.extend(aggregator.on_tick(tick))
 
@@ -176,6 +187,7 @@ class DhanCandleIngestionWorker:
                 "batch_size": self.batch_size,
                 "failed_batches": self._failed_batches,
                 "rejected_candles": self._rejected_candles,
+                "stale_trade_ticks": self._stale_trade_ticks,
                 "retry_delay_seconds": self._retry_delay if self._pending else 0,
                 "last_error": self._last_error,
             }
