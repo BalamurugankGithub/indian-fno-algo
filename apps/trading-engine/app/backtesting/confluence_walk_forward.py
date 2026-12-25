@@ -12,6 +12,11 @@ from app.contracts.strategy_signals import ConfluenceStrategyRequest
 ZERO = Decimal("0")
 
 
+def _training_selection_score(net_pnl: Decimal, max_drawdown: Decimal, starting_capital: Decimal) -> Decimal:
+    """Reward net profit while charging one currency unit per unit of capital drawdown."""
+    return net_pnl - (starting_capital * max_drawdown)
+
+
 def _strategy_for_window(
     base: ConfluenceStrategyRequest,
     candles,
@@ -74,11 +79,15 @@ def run_confluence_walk_forward(request: ConfluenceWalkForwardRequest) -> dict:
                 "net_pnl": Decimal(summary["net_pnl"]),
                 "max_drawdown": Decimal(summary["max_drawdown"]),
                 "trade_count": int(summary["trade_count"]),
+                "selection_score": _training_selection_score(Decimal(summary["net_pnl"]), Decimal(summary["max_drawdown"]), request.starting_capital),
             })
 
+        # Training-only objective: net P&L less capital-weighted fractional drawdown.
+        # Validation data is not consulted until the selected parameters are frozen.
         best = max(
             candidates,
             key=lambda item: (
+                item["selection_score"],
                 item["net_pnl"],
                 -item["max_drawdown"],
                 item["trade_count"],
@@ -126,6 +135,7 @@ def run_confluence_walk_forward(request: ConfluenceWalkForwardRequest) -> dict:
                 "net_pnl": str(best["net_pnl"]),
                 "max_drawdown": str(best["max_drawdown"]),
                 "trade_count": best["trade_count"],
+                "selection_score": str(best["selection_score"]),
             },
             "validation_metrics": validation_summary,
             "validation_trade_count": fold_trade_count,
@@ -165,7 +175,7 @@ def run_confluence_walk_forward(request: ConfluenceWalkForwardRequest) -> dict:
         "instrument_id": request.strategy.instrument_id,
         "interval": request.strategy.interval.value,
         "fold_count": len(folds),
-        "selection_objective": "MAX_TRAINING_NET_PNL_THEN_MIN_TRAINING_DRAWDOWN",
+        "selection_objective": "MAX_TRAINING_DRAWDOWN_ADJUSTED_PNL",
         "out_of_sample_summary": {
             "net_pnl": str(total_net_pnl),
             "gross_pnl": str(total_gross_pnl),
@@ -195,7 +205,7 @@ def run_confluence_walk_forward(request: ConfluenceWalkForwardRequest) -> dict:
             "parameter_set_count": len(request.parameter_sets),
             "training_and_validation_overlap": False,
             "indicator_warmup": "each training and validation window is evaluated independently; indicators warm up only on that window",
-            "selection": "parameters are selected using training metrics only and then frozen for the following validation window",
+            "selection": "maximize training net P&L minus starting capital multiplied by fractional training max drawdown; ties prefer higher net P&L, lower drawdown, then more trades; validation data is never used for selection",
             "higher_timeframe": (
                 "completed higher-timeframe bars only"
                 if request.strategy.confirmation_candles is not None else "disabled"
