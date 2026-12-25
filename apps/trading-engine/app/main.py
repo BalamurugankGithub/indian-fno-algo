@@ -30,6 +30,8 @@ from app.contracts.indicators import IndicatorCalculationRequest
 from app.indicators.technical import calculate_technical_indicators
 from app.ingestion.csv_candles import parse_candle_csv
 from app.ingestion.contract_master import parse_contract_master_csv
+from app.ingestion.provider_instrument_master import parse_provider_instrument_master
+from app.storage.provider_instrument_master import ProviderInstrumentMasterRepository
 from app.storage.postgres_candles import PostgresCandleRepository
 from app.storage.paper_trading import PaperTradingRepository
 from app.universe import get_enabled_underlyings, load_universe
@@ -211,6 +213,86 @@ async def import_contract_master(request: Request) -> dict:
     except psycopg.Error as exc:
         raise HTTPException(status_code=503, detail="Contract master database operation failed; transaction rolled back") from exc
     return {"status": "IMPORTED", "accepted_rows": report.accepted_rows, "upserted_contracts": count}
+
+
+@app.post("/api/v1/provider-instrument-masters/import")
+async def stage_provider_instrument_master(request: Request) -> dict:
+    """Stage a fully validated provider master as unverified review evidence.
+
+    Metadata headers are audit labels, not proof of source authenticity.
+    This endpoint never activates or verifies provider instrument mappings.
+    """
+    content_type = request.headers.get("content-type", "").split(";", 1)[0].strip().lower()
+    if content_type not in {"text/csv", "text/plain", "application/csv"}:
+        raise HTTPException(status_code=415, detail="Send the CSV body with Content-Type: text/csv")
+    provider_id = request.headers.get("x-provider-id", "").strip().upper()
+    source_label = request.headers.get("x-source-label", "").strip()
+    imported_by = request.headers.get("x-imported-by", "").strip()
+    source_uri = request.headers.get("x-source-uri")
+    if not provider_id or not source_label or not imported_by:
+        raise HTTPException(
+            status_code=422,
+            detail="X-Provider-Id, X-Source-Label and X-Imported-By headers are required",
+        )
+    if len(provider_id) > 40 or len(source_label) > 200 or len(imported_by) > 120:
+        raise HTTPException(status_code=422, detail="Provider/source/importer metadata exceeds allowed length")
+    if source_uri and len(source_uri) > 2000:
+        raise HTTPException(status_code=422, detail="X-Source-Uri exceeds 2000 characters")
+    raw = await request.body()
+    if len(raw) > 20 * 1024 * 1024:
+        raise HTTPException(status_code=413, detail="Provider instrument master exceeds 20 MiB")
+    try:
+        csv_content = raw.decode("utf-8-sig")
+    except UnicodeDecodeError as exc:
+        raise HTTPException(status_code=400, detail="CSV must be UTF-8 encoded") from exc
+    report = parse_provider_instrument_master(csv_content)
+    if report.errors or report.rejected_rows:
+        raise HTTPException(
+            status_code=422,
+            detail={
+                "message": "Provider instrument master rejected; correct all validation errors before staging",
+                "validation": report.model_dump(mode="json"),
+            },
+        )
+    if not report.records:
+        raise HTTPException(status_code=422, detail="Provider instrument master contains no instrument rows")
+    try:
+        result = await run_in_threadpool(
+            ProviderInstrumentMasterRepository().save_import,
+            provider_id=provider_id,
+            source_label=source_label,
+            source_uri=source_uri,
+            imported_by=imported_by,
+            report=report,
+        )
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except psycopg.Error as exc:
+        raise HTTPException(status_code=503, detail="Provider master staging failed; transaction rolled back") from exc
+    result["status"] = "PENDING_REVIEW"
+    result["trust_status"] = "UNVERIFIED_SOURCE"
+    result["verification_performed"] = False
+    return result
+
+
+@app.get("/api/v1/provider-instrument-masters/{import_id}")
+def get_provider_instrument_master_import(import_id: str) -> dict:
+    from uuid import UUID
+    try:
+        parsed_id = UUID(import_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail="import_id must be a UUID") from exc
+    try:
+        result = ProviderInstrumentMasterRepository().get_import(parsed_id)
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except psycopg.Error as exc:
+        raise HTTPException(status_code=503, detail="Provider master lookup failed") from exc
+    if result is None:
+        raise HTTPException(status_code=404, detail="Provider instrument-master import not found")
+    result["trust_status"] = "UNVERIFIED_SOURCE"
+    result["verification_performed"] = False
+    return result
 
 
 @app.get("/api/v1/contracts")
