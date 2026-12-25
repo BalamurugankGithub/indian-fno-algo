@@ -44,6 +44,11 @@ public class MarketDataController {
         return forward(tradingEngine.importContractMaster(csv));
     }
 
+    @PostMapping(value = "/contracts/select-option", consumes = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<String> selectOptionContract(@RequestBody String requestJson) {
+        return forward(tradingEngine.selectOptionContract(requestJson));
+    }
+
     @GetMapping("/contracts")
     public ResponseEntity<String> contracts(
             @RequestParam(required = false) String underlying,
