@@ -1,3 +1,5 @@
+import asyncio
+from contextlib import asynccontextmanager
 from datetime import datetime, timedelta
 import hmac
 import os
@@ -39,6 +41,7 @@ from app.ingestion.dhan_instrument_master import fetch_dhan_instrument_master, D
 from app.storage.postgres_candles import PostgresCandleRepository
 from app.storage.paper_trading import PaperTradingRepository
 from app.universe import get_enabled_underlyings, load_universe
+from app.jobs.contract_lifecycle import daily_contract_lifecycle_scheduler
 
 class ProviderInstrumentReviewRequest(BaseModel):
     row_numbers: list[int] = Field(min_length=1, max_length=5000)
@@ -52,10 +55,29 @@ class ProviderInstrumentRevocationRequest(BaseModel):
     rationale: str = Field(min_length=10, max_length=1000)
 
 
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    """Start optional daily contract maintenance without blocking API startup."""
+    task = None
+    enabled = os.getenv("CONTRACT_LIFECYCLE_AUTO_MAINTENANCE_ENABLED", "false").strip().lower()
+    if enabled in {"1", "true", "yes", "on"}:
+        task = asyncio.create_task(daily_contract_lifecycle_scheduler())
+    try:
+        yield
+    finally:
+        if task is not None:
+            task.cancel()
+            try:
+                await task
+            except asyncio.CancelledError:
+                pass
+
+
 app = FastAPI(
     title="Indian F&O Quant Engine",
     version="0.4.0",
     description="Quantitative calculations and backtesting API. No live order execution.",
+    lifespan=lifespan,
 )
 
 
