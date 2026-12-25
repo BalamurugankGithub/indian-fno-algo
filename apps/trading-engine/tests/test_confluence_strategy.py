@@ -50,8 +50,9 @@ def test_confluence_strategy_requires_ema_rsi_vwap_and_uses_atr_reference_levels
 
     assert entries
     assert entries[0]["reason"] == "EMA_RSI_VWAP_CONFLUENCE"
-    assert Decimal(entries[0]["reference_stop_loss"]) < candles[4].close
-    assert Decimal(entries[0]["reference_target"]) > candles[4].close
+    assert entries[0]["signal_timestamp"] == candles[3].timestamp
+    assert Decimal(entries[0]["reference_stop_loss"]) < candles[3].close
+    assert Decimal(entries[0]["reference_target"]) > candles[3].close
     assert exits
     assert exits[-1]["reason"] == "ATR_TRAILING_STOP_CLOSE"
     assert exits[-1]["position_after_signal"] == "FLAT"

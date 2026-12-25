@@ -106,6 +106,13 @@ public class TradingEngineClient {
                 .body(requestJson));
     }
 
+    public ResponseEntity<String> runConfluenceBacktest(String requestJson) {
+        return execute(client.post()
+                .uri("/api/v1/backtests/confluence/run")
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(requestJson));
+    }
+
     public ResponseEntity<String> runDerivativeBacktest(String requestJson) {
         return execute(client.post()
                 .uri("/api/v1/backtests/derivatives/run")
