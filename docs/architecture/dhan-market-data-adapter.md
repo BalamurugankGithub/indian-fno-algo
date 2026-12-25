@@ -46,3 +46,27 @@ This adapter is market-data-only. It has no order-placement code. The separate p
 
 - [DhanHQ live market feed guide](https://docs.dhanhq.co/api/v2/guides/live-market-feed)
 - [DhanHQ official Python SDK market-feed implementation](https://github.com/dhan-oss/DhanHQ-py/blob/main/src/dhanhq/marketfeed.py)
+
+
+## Live feed runtime
+
+The runtime uses the official stable DhanHQ Python SDK (pinned to 2.3.0) for
+WebSocket connection, subscription batching and reconnect handling. The adapter
+overrides the SDK's packet conversion to retain raw binary frames, then sends
+them through the existing pure parser, verified-mapping resolver and tick
+quality gate. It subscribes to quote packets for active canonical NIFTY and
+BANKNIFTY instruments only. A bounded queue exposes accepted canonical ticks
+to downstream consumers; overflow is counted rather than blocking the feed.
+
+The runtime is disabled by default and requires all of:
+
+- `DHAN_MARKET_DATA_ENABLED=true`
+- `DHAN_DATA_API_SUBSCRIBED=true`
+- `DHAN_MARKET_FEED_AUTO_START=true`
+- `DHAN_CLIENT_ID` and `DHAN_ACCESS_TOKEN`
+- At least one active, operator-verified provider-to-canonical mapping
+
+The application reports feed readiness, connection state, subscription count,
+accepted/rejected packets and last error without exposing credentials. Shutdown
+closes the WebSocket and joins its worker thread. Live data has not been tested
+without the account holder's Data API subscription and credentials.
