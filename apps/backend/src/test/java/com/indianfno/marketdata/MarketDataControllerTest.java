@@ -222,13 +222,13 @@ class MarketDataControllerTest {
         when(tradingEngine.generateConfluenceStrategySignals(anyString()))
                 .thenReturn(ResponseEntity.ok()
                         .contentType(MediaType.APPLICATION_JSON)
-                        .body("{\\"strategy\\":{\\"name\\":\\"EMA_RSI_VWAP_ATR_CONFLUENCE\\"},\\"count\\":1}"));
+                        .body("{\"strategy\":{\"name\":\"EMA_RSI_VWAP_ATR_CONFLUENCE\"},\"count\":1}"));
 
         mvc.perform(post("/api/v1/strategies/confluence/signals")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\\"instrument_id\\":\\"NSE:NIFTY:INDEX\\"}"))
+                        .content("{\"instrument_id\":\"NSE:NIFTY:INDEX\"}"))
                 .andExpect(status().isOk())
-                .andExpect(content().json("{\\"strategy\\":{\\"name\\":\\"EMA_RSI_VWAP_ATR_CONFLUENCE\\"},\\"count\\":1}"));
+                .andExpect(content().json("{\"strategy\":{\"name\":\"EMA_RSI_VWAP_ATR_CONFLUENCE\"},\"count\":1}"));
     }
 
 }
