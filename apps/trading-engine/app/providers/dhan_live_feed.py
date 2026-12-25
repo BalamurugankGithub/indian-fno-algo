@@ -1,4 +1,5 @@
 """Fail-closed Dhan v2 WebSocket runner using verified canonical mappings."""
+import asyncio
 from datetime import datetime, timezone
 from queue import Full, Queue, Empty
 from threading import RLock, Thread
@@ -18,6 +19,13 @@ class RawDhanMarketFeed(MarketFeed):
     """Use the official SDK's connection/subscription lifecycle but retain raw packets."""
 
     def process_data(self, data):
+        # Close the socket on Dhan's server-disconnection frame so the SDK's
+        # run loop sees a closed transport and reconnects on its next cycle.
+        if isinstance(data, (bytes, bytearray)) and data and data[0] == 50:
+            try:
+                asyncio.create_task(self.ws.close())
+            except (AttributeError, RuntimeError):
+                pass
         return data
 
 
