@@ -47,6 +47,7 @@ jobs:
       - run: psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f ../../infrastructure/postgres/init/011_paper_position_expiry_reviews.sql
       - run: psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f ../../infrastructure/postgres/init/012_paper_quote_execution.sql
       - run: psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f ../../infrastructure/postgres/init/013_paper_quote_execution_audit.sql
+      - run: psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f ../../infrastructure/postgres/init/014_nse_fo_contract_staging.sql
       - run: pytest
   frontend:
     runs-on: ubuntu-latest
