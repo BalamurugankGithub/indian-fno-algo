@@ -1,12 +1,45 @@
 """Shared India regular-session validation for derivative candles."""
-from datetime import time, timedelta
+from datetime import date, time, timedelta
 from zoneinfo import ZoneInfo
 
-from app.contracts.market_data import Candle, CandleInterval
+from app.contracts.market_data import Candle, CandleInterval, Exchange
 
 INDIA = ZoneInfo("Asia/Kolkata")
 SESSION_OPEN = time(9, 15)
 SESSION_CLOSE = time(15, 30)
+
+# Official NSE F&O regular-session closures published in circulars
+# NSE/FAOP/71777 (2026) and NSE/FAOP/78112 (2027).
+# The 2027-10-29 Muhurat date is excluded from the regular-session simulator;
+# its special session timings are not implemented here.
+NSE_FO_HOLIDAYS = {
+    date(2026, 1, 26): "Republic Day",
+    date(2026, 3, 3): "Holi",
+    date(2026, 3, 26): "Shri Ram Navami",
+    date(2026, 3, 31): "Shri Mahavir Jayanti",
+    date(2026, 4, 3): "Good Friday",
+    date(2026, 4, 14): "Dr. Baba Saheb Ambedkar Jayanti",
+    date(2026, 5, 1): "Maharashtra Day",
+    date(2026, 5, 28): "Bakri Id",
+    date(2026, 6, 26): "Muharram",
+    date(2026, 9, 14): "Ganesh Chaturthi",
+    date(2026, 10, 2): "Mahatma Gandhi Jayanti",
+    date(2026, 10, 20): "Dussehra",
+    date(2026, 11, 10): "Diwali-Balipratipada",
+    date(2026, 11, 24): "Prakash Gurpurb Sri Guru Nanak Dev",
+    date(2026, 12, 25): "Christmas",
+    date(2027, 1, 26): "Republic Day",
+    date(2027, 3, 10): "Id-Ul-Fitr (Ramadan Eid)",
+    date(2027, 3, 22): "Holi",
+    date(2027, 3, 26): "Good Friday",
+    date(2027, 4, 14): "Dr. Baba Saheb Ambedkar Jayanti",
+    date(2027, 4, 15): "Shri Ram Navami",
+    date(2027, 4, 19): "Shri Mahavir Jayanti",
+    date(2027, 5, 17): "Bakri Id",
+    date(2027, 6, 16): "Muharram",
+    date(2027, 10, 29): "Diwali Laxmi Pujan (Muhurat special session)",
+}
+NSE_FO_SPECIAL_SESSION_DATES = {date(2027, 10, 29)}
 INTRADAY_INTERVAL_DURATIONS = {
     CandleInterval.ONE_MINUTE: timedelta(minutes=1),
     CandleInterval.THREE_MINUTES: timedelta(minutes=3),
@@ -21,13 +54,14 @@ def validate_derivative_candle_session(
     candles: list[Candle],
     interval: CandleInterval,
     *,
+    exchange: Exchange = Exchange.NSE,
     paper: bool = False,
 ) -> None:
     """Require weekday candles and keep each intraday bar inside 09:15–15:30 IST.
 
     Daily bars are exempt from clock-boundary checks because vendors use
-    different timestamp conventions, but weekend-dated bars are still rejected.
-    Exchange holidays and special sessions require a separate exchange calendar.
+    different timestamp conventions, but weekend- and holiday-dated bars are
+    rejected. The bundled holiday calendar covers NSE F&O only for 2026–2027.
     """
     duration = INTRADAY_INTERVAL_DURATIONS.get(interval)
     for candle in candles:
@@ -40,6 +74,15 @@ def validate_derivative_candle_session(
             raise ValueError(
                 "Intraday derivative candles must fall on a weekday; weekends are not trading days"
             )
+        if exchange == Exchange.NSE and local_start.date() in NSE_FO_HOLIDAYS:
+            holiday = NSE_FO_HOLIDAYS[local_start.date()]
+            if local_start.date() in NSE_FO_SPECIAL_SESSION_DATES:
+                message = "NSE F&O Muhurat special session is not supported by the regular-session simulator"
+            else:
+                message = f"NSE F&O market is closed on {local_start.date().isoformat()} ({holiday})"
+            if paper:
+                raise ValueError(f"Paper candle is outside the regular trading session: {message}")
+            raise ValueError(message)
         if duration is None:
             continue
 
