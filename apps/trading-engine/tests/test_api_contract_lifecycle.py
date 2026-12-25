@@ -34,12 +34,20 @@ def test_expiry_maintenance_uses_enabled_underlyings_and_retains_history(monkeyp
                 "instrument_ids": ["expired-nifty", "expired-banknifty"],
             }
 
+    class FakePaperRepository:
+        def flag_expired_open_positions(self, *, as_of_date, enabled_underlyings):
+            assert as_of_date is not None
+            assert enabled_underlyings == {"NIFTY", "BANKNIFTY"}
+            return {"flagged_count": 0, "reviews": []}
+
     monkeypatch.setattr(main, "PostgresCandleRepository", FakeRepository)
+    monkeypatch.setattr(main, "PaperTradingRepository", FakePaperRepository)
     response = client.post(
         "/api/v1/contracts/maintenance/deactivate-expired",
         headers={"X-Lifecycle-Token": "expected-secret"},
     )
 
     assert response.status_code == 200
-    assert response.json()["deactivated_count"] == 2
+    assert response.json()["contracts"]["deactivated_count"] == 2
     assert response.json()["historical_data_retained"] is True
+    assert response.json()["positions_auto_settled"] is False
