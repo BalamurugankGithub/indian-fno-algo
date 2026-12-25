@@ -143,6 +143,44 @@ class PostgresCandleRepository:
             ).fetchall()
         return index_ids | {row[0] for row in rows}
 
+    def ensure_index_instruments(self, enabled_underlyings: Iterable[UnderlyingConfig]) -> int:
+        """Idempotently register enabled index identities for verified provider mappings.
+
+        Index rows are canonical market-data identities, not tradable derivatives.
+        Their tick_size is metadata only; live order execution never uses these rows.
+        """
+        items = list(enabled_underlyings)
+        if not items:
+            return 0
+        with psycopg.connect(self.database_url) as connection:
+            with connection.transaction():
+                for item in items:
+                    instrument_id = f"{item.exchange}:{item.symbol}:INDEX"
+                    connection.execute(
+                        """
+                        INSERT INTO instruments (
+                            instrument_id, exchange, segment, instrument_type,
+                            trading_symbol, underlying_symbol, expiry_date,
+                            strike_price, option_type, lot_size, tick_size, is_active
+                        ) VALUES (%s, %s, 'EQUITY', 'INDEX', %s, NULL, NULL,
+                                  NULL, NULL, NULL, 0.05, TRUE)
+                        ON CONFLICT (instrument_id) DO NOTHING
+                        """,
+                        (instrument_id, item.exchange, item.symbol),
+                    )
+                    row = connection.execute(
+                        """
+                        SELECT exchange, segment, instrument_type, is_active
+                        FROM instruments WHERE instrument_id = %s
+                        """,
+                        (instrument_id,),
+                    ).fetchone()
+                    if row != (item.exchange, "EQUITY", "INDEX", True):
+                        raise ValueError(
+                            f"Canonical index identity {instrument_id} conflicts with an existing instrument"
+                        )
+        return len(items)
+
     def get_active_instrument_ids(self, enabled_underlyings: Iterable[UnderlyingConfig]) -> set[str]:
         index_ids = {f"{item.exchange}:{item.symbol}:INDEX" for item in enabled_underlyings}
         symbols = {item.symbol for item in enabled_underlyings}
