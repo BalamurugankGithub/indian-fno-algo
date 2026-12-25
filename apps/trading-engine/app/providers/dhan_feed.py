@@ -12,6 +12,20 @@ from app.contracts.market_tick import MarketTick
 TICKER_PACKET = struct.Struct("<BHBIfI")
 QUOTE_PACKET = struct.Struct("<BHBIfHIfIIIffff")
 FULL_PACKET = struct.Struct("<BHBIfHIfIIIIIIffff100s")
+DEPTH_LEVEL = struct.Struct("<IIHHff")
+
+
+def _best_prices(depth_payload: bytes) -> tuple[Decimal | None, Decimal | None]:
+    """Read the top bid/ask from Dhan's first 20-byte depth level."""
+    if len(depth_payload) < DEPTH_LEVEL.size:
+        raise ValueError("Truncated Dhan market depth payload")
+    level = DEPTH_LEVEL.unpack_from(depth_payload)
+    bid = Decimal(str(level[4]))
+    ask = Decimal(str(level[5]))
+    # A one-sided or crossed book is not a usable two-sided execution quote.
+    if bid <= 0 or ask <= 0 or bid > ask:
+        return None, None
+    return bid, ask
 
 
 def parse_dhan_packet(
@@ -42,11 +56,12 @@ def parse_dhan_packet(
             raise ValueError("Truncated Dhan full packet")
         fields = FULL_PACKET.unpack_from(packet)
         segment, security_id, ltp, last_trade_epoch = fields[2], fields[3], fields[4], fields[6]
+        bid, ask = _best_prices(fields[18])
         values = {
             "last_quantity": fields[5], "cumulative_volume": fields[8],
             "open_interest": fields[11], "open": Decimal(str(fields[14])),
             "close": Decimal(str(fields[15])), "high": Decimal(str(fields[16])),
-            "low": Decimal(str(fields[17])),
+            "low": Decimal(str(fields[17])), "bid_price": bid, "ask_price": ask,
         }
     else:
         raise ValueError(f"Unsupported Dhan market-feed packet type: {packet_type}")
