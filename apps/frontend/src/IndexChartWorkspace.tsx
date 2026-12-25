@@ -31,10 +31,18 @@ async function getJson<T>(url: string): Promise<T> {
 }
 
 function rangeStart(range: RangeKey, interval: string, today: Date): string {
-  const d = new Date(today);
   if (range === "ALL") return interval === "1d" || interval === "1w" || interval === "1M" ? "1990-07-03" : istDate(new Date(today.getTime() - 365 * 5 * 86400000));
-  const days: Record<string, number> = { "1D": 7, "1W": 7, "1M": 31, "3M": 92, "6M": 184, "1Y": 366, "3Y": 1096, "5Y": 1827 };
-  d.setDate(d.getDate() - (days[range] ?? 7));
+  const d = new Date(today);
+  if (range === "1W" || range === "1D") d.setDate(d.getDate() - 7);
+  else {
+    const months: Record<string, number> = { "1M": 1, "3M": 3, "6M": 6, "1Y": 12, "3Y": 36, "5Y": 60 };
+    const amount = months[range] ?? 1;
+    const day = d.getDate();
+    d.setDate(1);
+    d.setMonth(d.getMonth() - amount);
+    const lastDay = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
+    d.setDate(Math.min(day, lastDay));
+  }
   return istDate(d);
 }
 function toIsoIst(date: string, end = false) {
