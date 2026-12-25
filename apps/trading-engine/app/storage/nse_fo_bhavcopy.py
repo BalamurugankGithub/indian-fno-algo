@@ -41,15 +41,21 @@ class NseBhavCopyRepository:
                     (source_file_name, report["source_sha256"], imported_by,
                      trading_date, report["total_rows"], master_id),
                 ).fetchone()
+                # Fetch same-day contract IDs once; avoid one SQL round-trip per EOD row.
+                master_ids = set()
+                if master_id is not None:
+                    master_ids = {
+                        row[0] for row in connection.execute(
+                            """SELECT source_instrument_id FROM nse_fo_contract_master_rows
+                               WHERE import_id = %s""",
+                            (master_id,),
+                        ).fetchall()
+                    }
                 values = []
+                matched_count = 0
                 for row in report["rows"]:
-                    present = False
-                    if master_id is not None:
-                        present = connection.execute(
-                            """SELECT 1 FROM nse_fo_contract_master_rows
-                               WHERE import_id = %s AND source_instrument_id = %s""",
-                            (master_id, row["exchange_instrument_id"]),
-                        ).fetchone() is not None
+                    present = row["exchange_instrument_id"] in master_ids
+                    matched_count += int(present)
                     values.append((
                         imported["import_id"], trading_date, row["exchange_instrument_id"],
                         row["source_row_number"], present,
@@ -64,4 +70,5 @@ class NseBhavCopyRepository:
                 )
         return {**dict(imported), "duplicate_source": False,
                 "inserted_rows": len(report["rows"]),
-                "same_day_contract_master_found": master_id is not None}
+                "same_day_contract_master_found": master_id is not None,
+                "same_day_master_matched_rows": matched_count}
