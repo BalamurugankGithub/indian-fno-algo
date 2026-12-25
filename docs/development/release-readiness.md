@@ -12,7 +12,7 @@ Implemented foundations:
 - EMA and confluence strategy research, derivative backtesting with trading costs/slippage, and walk-forward validation with training-only risk-adjusted candidate selection.
 - Paper accounts, risk previews, candle-based fills, quote-driven paper fills, manual/automatic exits, expiry review and realized performance reporting.
 - Shared weekday/session validation and official NSE F&O weekday holiday dates for 2026–2027.
-- CI covers Python/PostgreSQL tests, Java tests, frontend production build, Docker image builds and a full Compose startup/HTTP smoke test.
+- CI covers Python/PostgreSQL tests, Java tests, frontend production build, Docker image builds, a full Compose startup/HTTP smoke test, and validation plus PostgreSQL import of the simulated NIFTY candle CSV.
 
 ## Safety state
 
