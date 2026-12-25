@@ -1,5 +1,5 @@
 """Read-only Dhan historical candle retrieval for verified index mappings."""
-from datetime import datetime, time, timedelta, timezone
+from datetime import date, datetime, time, timedelta, timezone
 from zoneinfo import ZoneInfo
 from typing import Any
 
@@ -36,8 +36,42 @@ def normalize_chart_payload(payload: dict[str, Any], *, instrument_id: str, inte
     return rows
 
 
+def split_date_range(start: date, end: date, *, max_days: int) -> list[tuple[date, date]]:
+    """Split an inclusive date range into bounded, non-overlapping API windows."""
+    if max_days < 1 or end < start:
+        raise ValueError("Invalid historical date range")
+    chunks = []
+    cursor = start
+    while cursor <= end:
+        chunk_end = min(end, cursor + timedelta(days=max_days - 1))
+        chunks.append((cursor, chunk_end))
+        cursor = chunk_end + timedelta(days=1)
+    return chunks
+
+
 def aggregate_candles(candles: list[dict[str, Any]], *, interval: str) -> list[dict[str, Any]]:
-    """Aggregate chronologically ordered Dhan candles into 3m or 30m bars."""
+    """Aggregate bars on NSE session or calendar boundaries."""
+    if interval in {"1w", "1M"}:
+        buckets: dict[str, list[dict[str, Any]]] = {}
+        for candle in candles:
+            local = datetime.fromisoformat(candle["timestamp"]).astimezone(ZoneInfo("Asia/Kolkata"))
+            if interval == "1w":
+                bucket_date = local.date() - timedelta(days=local.weekday())
+            else:
+                bucket_date = local.date().replace(day=1)
+            buckets.setdefault(bucket_date.isoformat(), []).append(candle)
+        result = []
+        for key, rows in sorted(buckets.items()):
+            rows.sort(key=lambda item: item["timestamp"])
+            bucket_local = datetime.combine(date.fromisoformat(key), time(9, 15), tzinfo=ZoneInfo("Asia/Kolkata"))
+            result.append({**rows[0],
+                "timestamp": bucket_local.astimezone(timezone.utc).isoformat(),
+                "high": str(max(float(row["high"]) for row in rows)),
+                "low": str(min(float(row["low"]) for row in rows)),
+                "close": rows[-1]["close"],
+                "volume": sum(int(row.get("volume") or 0) for row in rows),
+                "interval": interval})
+        return result
     minutes = {"3m": 3, "30m": 30}.get(interval)
     if minutes is None:
         return candles
@@ -64,3 +98,12 @@ def aggregate_candles(candles: list[dict[str, Any]], *, interval: str) -> list[d
             "interval": interval,
         })
     return result
+
+
+# Dhan's current maintained reference describes up to five years of active-
+# instrument intraday history, while the SDK docstring still mentions five
+# trading days. Requests are deliberately bounded to avoid oversized payloads.
+INTRADAY_HISTORY_YEARS = 5
+INTRADAY_REQUEST_WINDOW_DAYS = 7
+DAILY_REQUEST_WINDOW_DAYS = 365
+NIFTY_HISTORY_START = date(1996, 1, 1)
