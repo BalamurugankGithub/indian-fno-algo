@@ -17,58 +17,71 @@ class ProviderInstrumentMasterRepository:
             raise RuntimeError("DATABASE_URL is not configured")
 
     def save_import(
-        self,
-        *,
-        provider_id: str,
-        source_label: str,
-        source_uri: str | None,
-        imported_by: str,
-        report: ProviderMasterReport,
+        self, *, provider_id: str, source_label: str, source_uri: str | None,
+        imported_by: str, report: ProviderMasterReport,
     ) -> dict[str, Any]:
-        """Persist the complete, validated file and its rows in one transaction.
-
-        This method intentionally creates PENDING_REVIEW evidence only. It
-        never writes provider_instrument_mappings or verified_at.
-        """
+        """Persist validated evidence once per provider/source fingerprint."""
         if report.errors or report.rejected_rows or not report.records:
             raise ValueError("Only non-empty, fully valid provider master files can be staged")
         with psycopg.connect(self.database_url, row_factory=dict_row) as connection:
-            imported = connection.execute(
-                """
-                INSERT INTO provider_instrument_master_imports (
-                    provider_id, source_label, source_uri, source_sha256,
-                    imported_by, status, total_rows, accepted_rows, rejected_rows
-                ) VALUES (%s, %s, %s, %s, %s, 'PENDING_REVIEW', %s, %s, %s)
-                RETURNING import_id, provider_id, source_label, source_uri,
-                          source_sha256, imported_at, imported_by, status,
-                          total_rows, accepted_rows, rejected_rows
-                """,
-                (
-                    provider_id, source_label, source_uri, report.source_sha256,
-                    imported_by, report.total_rows, report.accepted_rows,
-                    report.rejected_rows,
-                ),
-            ).fetchone()
-            for row_number, record in enumerate(report.records, start=2):
+            with connection.transaction():
                 connection.execute(
+                    "SELECT pg_advisory_xact_lock(hashtext(%s), hashtext(%s))",
+                    (provider_id, report.source_sha256),
+                )
+                existing = connection.execute(
                     """
-                    INSERT INTO provider_instrument_master_rows (
-                        import_id, row_number, exchange_segment,
-                        provider_security_id, trading_symbol, underlying_symbol,
-                        expiry_date, strike_price, option_type, lot_size, tick_size,
-                        raw_record
-                    ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s::jsonb)
+                    SELECT import_id, provider_id, source_label, source_uri,
+                           source_sha256, imported_at, imported_by, status,
+                           total_rows, accepted_rows, rejected_rows
+                    FROM provider_instrument_master_imports
+                    WHERE provider_id = %s AND source_sha256 = %s
+                    ORDER BY imported_at DESC LIMIT 1
+                    """,
+                    (provider_id, report.source_sha256),
+                ).fetchone()
+                if existing:
+                    result = dict(existing)
+                    result["duplicate"] = True
+                    return result
+                imported = connection.execute(
+                    """
+                    INSERT INTO provider_instrument_master_imports (
+                        provider_id, source_label, source_uri, source_sha256,
+                        imported_by, status, total_rows, accepted_rows, rejected_rows
+                    ) VALUES (%s, %s, %s, %s, %s, 'PENDING_REVIEW', %s, %s, %s)
+                    RETURNING import_id, provider_id, source_label, source_uri,
+                              source_sha256, imported_at, imported_by, status,
+                              total_rows, accepted_rows, rejected_rows
                     """,
                     (
-                        imported["import_id"], row_number, record.exchange_segment,
-                        record.provider_security_id, record.trading_symbol,
-                        record.underlying_symbol, record.expiry_date,
-                        record.strike_price, record.option_type, record.lot_size,
-                        record.tick_size,
-                        json.dumps(record.raw_record, sort_keys=True),
+                        provider_id, source_label, source_uri, report.source_sha256,
+                        imported_by, report.total_rows, report.accepted_rows,
+                        report.rejected_rows,
                     ),
-                )
-        return dict(imported)
+                ).fetchone()
+                for row_number, record in enumerate(report.records, start=2):
+                    connection.execute(
+                        """
+                        INSERT INTO provider_instrument_master_rows (
+                            import_id, row_number, exchange_segment,
+                            provider_security_id, trading_symbol, underlying_symbol,
+                            expiry_date, strike_price, option_type, lot_size, tick_size,
+                            raw_record
+                        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s::jsonb)
+                        """,
+                        (
+                            imported["import_id"], row_number, record.exchange_segment,
+                            record.provider_security_id, record.trading_symbol,
+                            record.underlying_symbol, record.expiry_date,
+                            record.strike_price, record.option_type, record.lot_size,
+                            record.tick_size,
+                            json.dumps(record.raw_record, sort_keys=True),
+                        ),
+                    )
+        result = dict(imported)
+        result["duplicate"] = False
+        return result
 
     def get_import(self, import_id: UUID) -> dict[str, Any] | None:
         with psycopg.connect(self.database_url, row_factory=dict_row) as connection:
