@@ -65,7 +65,7 @@ def aggregate_candles(candles: list[dict[str, Any]], *, interval: str) -> list[d
             rows.sort(key=lambda item: item["timestamp"])
             bucket_local = datetime.combine(date.fromisoformat(key), time(9, 15), tzinfo=ZoneInfo("Asia/Kolkata"))
             result.append({**rows[0],
-                "timestamp": bucket_local.astimezone(timezone.utc).isoformat(),
+                "timestamp": rows[0]["timestamp"],
                 "high": str(max(float(row["high"]) for row in rows)),
                 "low": str(min(float(row["low"]) for row in rows)),
                 "close": rows[-1]["close"],
