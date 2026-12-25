@@ -159,3 +159,19 @@ def test_confluence_derivative_backtest_accepts_expiry_day_last_full_five_minute
     assert result["execution_assumptions"]["session"].startswith(
         "intraday bar-open timestamps validated"
     )
+
+
+def test_confluence_derivative_backtest_rejects_weekend_candles():
+    request = make_request()
+    weekend_candles = [
+        candle.model_copy(update={
+            "timestamp": datetime(2026, 12, 5, 3, 45, tzinfo=timezone.utc)
+                + timedelta(minutes=5 * index)
+        })
+        for index, candle in enumerate(request.strategy.candles)
+    ]
+    request = request.model_copy(update={
+        "strategy": request.strategy.model_copy(update={"candles": weekend_candles})
+    })
+    with pytest.raises(ValueError, match="weekends are not trading days"):
+        run_confluence_derivative_backtest(request, make_contract())

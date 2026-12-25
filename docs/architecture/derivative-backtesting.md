@@ -48,3 +48,8 @@ The example contract ID is illustrative only; the request must reference a contr
 This phase does not support short options, futures margin funding, multi-leg strategies, option-chain selection, Greeks, volatility modelling, expiry settlement, exercise/assignment, broker-specific margin or live order placement. Futures are rejected until a margin-aware capital and P&L model is added.
 
 This is research tooling, not a performance guarantee or a live trading system.
+
+
+## Intraday session validation
+
+Both the EMA and confluence derivative backtest endpoints validate each intraday bar's full time interval in Asia/Kolkata: bars must fall on weekdays, start no earlier than 09:15, and finish no later than 15:30. Daily bars are exempt from clock-boundary checks because provider timestamp conventions differ, but weekend-dated daily bars are rejected. Exchange holidays and special sessions are not modelled; a date-specific exchange calendar remains a separate dependency.

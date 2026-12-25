@@ -3,6 +3,7 @@ from decimal import Decimal
 from app.backtesting.engine import _drawdown, _fill_price, _order_costs
 from app.contracts.derivative_backtesting import DerivativeBacktestRequest
 from app.contracts.market_data import Candle, Instrument, InstrumentType
+from app.market_session import validate_derivative_candle_session
 
 ZERO = Decimal("0")
 
@@ -30,6 +31,7 @@ def run_long_option_backtest(
             raise ValueError("candles must be strictly ordered oldest first")
         previous = candle.timestamp
 
+    validate_derivative_candle_session(candles, request.interval)
     closes = [c.close for c in candles]
     from app.indicators.technical import exponential_moving_average
     fast = exponential_moving_average(closes, request.fast_period)

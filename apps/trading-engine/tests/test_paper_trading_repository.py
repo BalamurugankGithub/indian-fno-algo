@@ -870,3 +870,12 @@ def test_daily_paper_candle_still_rejects_weekends(repository):
     })
     with pytest.raises(ValueError, match="weekends are not trading days"):
         repository.process_candle(ACCOUNT_ID, daily_weekend, get_enabled_underlyings())
+
+
+def test_paper_candle_processing_rejects_bars_that_finish_after_market_close(repository):
+    # 15:27 IST start + 5 minutes ends after the 15:30 close.
+    invalid = candle(0).model_copy(update={
+        "timestamp": datetime(2027, 1, 4, 9, 57, tzinfo=timezone.utc),
+    })
+    with pytest.raises(ValueError, match="outside the regular trading session"):
+        repository.process_candle(ACCOUNT_ID, invalid, get_enabled_underlyings())
