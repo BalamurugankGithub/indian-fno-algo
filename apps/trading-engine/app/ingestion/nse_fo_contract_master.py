@@ -61,6 +61,7 @@ class NseContractMasterReport(BaseModel):
     supported_rows: int = 0
     unsupported_underlying_rows: int = 0
     records: list[NseContractRecord] = Field(default_factory=list)
+    raw_records: list[dict[str, Any]] = Field(default_factory=list)
     errors: list[NseContractIssue] = Field(default_factory=list)
 
 
@@ -79,10 +80,10 @@ def decompress_nse_contract_master(payload: bytes) -> bytes:
 
 
 def parse_nse_fo_contract_master(content: str) -> NseContractMasterReport:
-    """Parse all 150 source columns; return only supported-underlying rows.
+    """Parse all 150 source columns and retain every valid raw source row.
 
-    All fields of each selected row remain in raw_record. Rows for other
-    underlyings are counted but not staged into the initial trading universe.
+    Normalized records are produced only for NIFTY/BANKNIFTY index derivatives;
+    all other rows remain available as raw staging evidence.
     """
     encoded = content.encode("utf-8")
     reader = csv.DictReader(io.StringIO(content.lstrip("\ufeff"), newline=""))
@@ -121,6 +122,7 @@ def parse_nse_fo_contract_master(content: str) -> NseContractMasterReport:
             if source_id in seen_ids:
                 raise ValueError(f"Duplicate FinInstrmId: {source_id}")
             seen_ids.add(source_id)
+            report.raw_records.append(raw)
 
             symbol = raw["TckrSymb"].upper()
             if symbol not in SUPPORTED_UNDERLYINGS:
