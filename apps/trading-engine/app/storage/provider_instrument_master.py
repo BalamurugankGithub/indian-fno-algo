@@ -87,7 +87,7 @@ class ProviderInstrumentMasterRepository:
                             record.tick_size,
                             json.dumps(record.raw_record, sort_keys=True),
                         ),
-                )
+                    )
         result = dict(imported)
         result["duplicate_source"] = duplicate_source
         return result
