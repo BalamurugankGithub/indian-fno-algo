@@ -12,6 +12,7 @@ from fastapi import FastAPI, HTTPException, Query, Request
 from starlette.concurrency import run_in_threadpool
 
 from app.contracts.market_data import CandleInterval
+from app.contracts.contract_selection import OptionContractSelectionRequest
 from app.contracts.market_data_replay import PaperMarketDataReplayRequest
 from app.providers.replay import PostgresCandleReplayProvider
 from app.providers.registry import MarketDataProviderRegistry
@@ -518,6 +519,36 @@ def preview_provider_instrument_master_reconciliation(import_id: str) -> dict:
     if result is None:
         raise HTTPException(status_code=404, detail="Provider instrument-master import not found")
     return result
+
+
+@app.post("/api/v1/contracts/select-option")
+def select_option_contract(request: OptionContractSelectionRequest) -> dict:
+    """Select nearest-expiry ATM/ITM/OTM option using canonical contract metadata."""
+    underlying = request.underlying.strip().upper()
+    enabled = {item.symbol for item in get_enabled_underlyings()}
+    if underlying not in enabled:
+        raise HTTPException(status_code=404, detail="Unknown or disabled underlying")
+    try:
+        selected = PostgresCandleRepository().select_option_contract(
+            underlying=underlying,
+            option_type=request.option_type.value,
+            spot_price=request.spot_price,
+            expiry_date=request.expiry_date,
+            moneyness=request.moneyness,
+            max_distance_pct=request.max_distance_pct,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except psycopg.Error as exc:
+        raise HTTPException(status_code=503, detail="Option contract selection query failed") from exc
+    if selected is None:
+        raise HTTPException(
+            status_code=404,
+            detail="No active option contract matched the requested expiry, moneyness and distance limit",
+        )
+    return selected
 
 
 @app.get("/api/v1/contracts")
