@@ -108,3 +108,38 @@ class ProviderInstrumentMappingRepository:
                 (canonical_id,),
             ).fetchall()
         return [dict(row) for row in rows]
+    def list_verified_mappings(self, provider_id: str) -> dict[tuple[int, int], str]:
+        """Load the active, verified Dhan segment/security-ID snapshot.
+
+        Dhan binary feed segment codes are mapped from the provider's named
+        instrument-master segments. Non-numeric tokens and unsupported
+        segments are excluded rather than guessed.
+        """
+        provider = self._required(provider_id, "provider_id").upper()
+        segment_codes = {
+            "IDX_I": 0, "NSE_EQ": 1, "NSE_FNO": 2,
+            "NSE_CURRENCY": 3, "BSE_EQ": 4, "MCX_COMM": 5,
+            "BSE_CURRENCY": 7, "BSE_FNO": 8,
+        }
+        with psycopg.connect(self.database_url) as connection:
+            rows = connection.execute(
+                """
+                SELECT exchange_segment, provider_security_id, instrument_id
+                FROM provider_instrument_mappings
+                WHERE provider_id = %s AND is_active = TRUE
+                  AND verified_at IS NOT NULL
+                ORDER BY exchange_segment, provider_security_id
+                """,
+                (provider,),
+            ).fetchall()
+        mappings: dict[tuple[int, int], str] = {}
+        for segment, security_id, instrument_id in rows:
+            segment_code = segment_codes.get(segment)
+            if segment_code is None or not str(security_id).isdigit():
+                continue
+            key = (segment_code, int(security_id))
+            if key in mappings and mappings[key] != instrument_id:
+                raise ValueError("Conflicting verified provider instrument mappings")
+            mappings[key] = instrument_id
+        return mappings
+
