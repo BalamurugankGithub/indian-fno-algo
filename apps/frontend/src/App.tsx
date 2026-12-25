@@ -131,7 +131,7 @@ export default function App() {
       </section>
       <section className="module-grid">
         <article className="panel module-card"><span className="module-number">01</span><h3>Market data</h3><p>CSV validation, historical candle storage and data-quality checks.</p><span className="module-state">API available</span></article>
-        <article className="panel module-card"><span className="module-number">02</span><h3>Indicators &amp; signals</h3><p>EMA, RSI, ATR, session VWAP and close-confirmed EMA crossover signals.</p><span className="module-state">API available</span></article>
+        <article className="panel module-card"><span className="module-number">02</span><h3>Indicators &amp; signals</h3><p>EMA, RSI, ATR, session VWAP and configurable multi-timeframe confluence signals.</p><span className="module-state">API available</span></article>
         <article className="panel module-card"><span className="module-number">03</span><h3>Backtesting</h3><p>Historical simulation with next-candle fills, configurable costs and slippage.</p><span className="module-state">API available</span></article>
         <article className="panel module-card"><span className="module-number">04</span><h3>Paper trading</h3><p>Simulated orders, risk checks and a persistent trade ledger. No broker orders.</p><span className="module-state">API available</span></article>
       </section>
