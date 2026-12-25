@@ -88,7 +88,7 @@ class ProviderInstrumentMappingRepository:
                 JOIN instruments AS canonical
                   ON canonical.instrument_id = mapping.instrument_id
                  AND canonical.is_active = TRUE
-                 AND canonical.expiry_date >= %s
+                 AND (canonical.expiry_date IS NULL OR canonical.expiry_date >= %s)
                 WHERE mapping.provider_id = %s
                   AND mapping.exchange_segment = %s
                   AND mapping.provider_security_id = %s
