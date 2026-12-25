@@ -83,3 +83,54 @@ class ProviderInstrumentMasterRepository:
                 (import_id,),
             ).fetchone()
         return dict(row) if row else None
+
+    def preview_reconciliation(self, import_id: UUID, enabled_underlyings: set[str]) -> dict[str, Any] | None:
+        """Compare staged derivative rows with canonical contracts without mutation."""
+        from app.ingestion.contract_reconciliation import reconcile_provider_contracts
+
+        with psycopg.connect(self.database_url, row_factory=dict_row) as connection:
+            imported = connection.execute(
+                """
+                SELECT import_id, provider_id, source_sha256, status
+                FROM provider_instrument_master_imports
+                WHERE import_id = %s
+                """,
+                (import_id,),
+            ).fetchone()
+            if imported is None:
+                return None
+            provider_rows = connection.execute(
+                """
+                SELECT row_number, exchange_segment, provider_security_id,
+                       trading_symbol, underlying_symbol, expiry_date,
+                       strike_price, option_type, lot_size, tick_size
+                FROM provider_instrument_master_rows
+                WHERE import_id = %s
+                ORDER BY row_number
+                """,
+                (import_id,),
+            ).fetchall()
+            canonical_rows = connection.execute(
+                """
+                SELECT instrument_id, exchange, underlying_symbol,
+                       instrument_type, expiry_date, strike_price,
+                       option_type, lot_size, tick_size
+                FROM instruments
+                WHERE segment = 'DERIVATIVES'
+                  AND underlying_symbol = ANY(%s)
+                ORDER BY instrument_id
+                """,
+                (sorted(enabled_underlyings),),
+            ).fetchall()
+        result = reconcile_provider_contracts(
+            [dict(row) for row in provider_rows],
+            [dict(row) for row in canonical_rows],
+            enabled_underlyings,
+        )
+        result.update({
+            "import_id": str(imported["import_id"]),
+            "provider_id": imported["provider_id"],
+            "source_sha256": imported["source_sha256"],
+            "import_status": imported["status"],
+        })
+        return result

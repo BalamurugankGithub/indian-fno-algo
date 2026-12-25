@@ -31,8 +31,8 @@ from app.indicators.technical import calculate_technical_indicators
 from app.ingestion.csv_candles import parse_candle_csv
 from app.ingestion.contract_master import parse_contract_master_csv
 from app.ingestion.provider_instrument_master import parse_provider_instrument_master
-from app.ingestion.dhan_instrument_master import fetch_dhan_instrument_master, DhanInstrumentMasterError, DHAN_COMPACT_MASTER_URL
 from app.storage.provider_instrument_master import ProviderInstrumentMasterRepository
+from app.ingestion.dhan_instrument_master import fetch_dhan_instrument_master, DhanInstrumentMasterError, DHAN_COMPACT_MASTER_URL
 from app.storage.postgres_candles import PostgresCandleRepository
 from app.storage.paper_trading import PaperTradingRepository
 from app.universe import get_enabled_underlyings, load_universe
@@ -338,6 +338,28 @@ def get_provider_instrument_master_import(import_id: str) -> dict:
         raise HTTPException(status_code=404, detail="Provider instrument-master import not found")
     result["trust_status"] = "UNVERIFIED_SOURCE"
     result["verification_performed"] = False
+    return result
+
+
+
+@app.get("/api/v1/provider-instrument-masters/{import_id}/reconciliation")
+def preview_provider_instrument_master_reconciliation(import_id: str) -> dict:
+    """Preview exact canonical matches; this endpoint never verifies or activates mappings."""
+    from uuid import UUID
+    try:
+        parsed_id = UUID(import_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail="import_id must be a UUID") from exc
+    try:
+        result = ProviderInstrumentMasterRepository().preview_reconciliation(
+            parsed_id, {item.symbol for item in get_enabled_underlyings()}
+        )
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except psycopg.Error as exc:
+        raise HTTPException(status_code=503, detail="Provider master reconciliation query failed") from exc
+    if result is None:
+        raise HTTPException(status_code=404, detail="Provider instrument-master import not found")
     return result
 
 
