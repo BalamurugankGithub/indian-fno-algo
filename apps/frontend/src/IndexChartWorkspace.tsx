@@ -10,7 +10,7 @@ type Candle = { instrument_id: string; interval: string; timestamp: string; open
 type CandleResponse = { instrument_id: string; interval: string; count: number; candles: Candle[]; source_interval?: string; request_batches?: number; available_history_start?: string; available_history_end?: string; timezone?: string };
 type ChartMode = "candles" | "line" | "bars";
 type RangeKey = "1D" | "1W" | "1M" | "3M" | "6M" | "1Y" | "3Y" | "5Y" | "ALL" | "CUSTOM";
-const intervals = ["1m", "3m", "5m", "15m", "30m", "1h", "1D", "1W", "1M"] as const;
+const intervals = ["1m", "3m", "5m", "15m", "30m", "1h", "1d", "1w", "1M"] as const;
 const ranges: RangeKey[] = ["1D", "1W", "1M", "3M", "6M", "1Y", "3Y", "5Y", "ALL", "CUSTOM"];
 const fmt = (value: string | number | null | undefined, digits = 2) => value === null || value === undefined || value === "" || !Number.isFinite(Number(value)) ? "—" : Number(value).toLocaleString("en-IN", { minimumFractionDigits: digits, maximumFractionDigits: digits });
 const istDate = (date: Date) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit" }).format(date);
@@ -32,7 +32,7 @@ async function getJson<T>(url: string): Promise<T> {
 
 function rangeStart(range: RangeKey, interval: string, today: Date): string {
   const d = new Date(today);
-  if (range === "ALL") return interval === "1D" || interval === "1W" || interval === "1M" ? "1996-01-01" : istDate(new Date(today.getTime() - 365 * 5 * 86400000));
+  if (range === "ALL") return interval === "1d" || interval === "1w" || interval === "1M" ? "1996-01-01" : istDate(new Date(today.getTime() - 365 * 5 * 86400000));
   const days: Record<string, number> = { "1D": 7, "1W": 7, "1M": 31, "3M": 92, "6M": 184, "1Y": 366, "3Y": 1096, "5Y": 1827 };
   d.setDate(d.getDate() - (days[range] ?? 7));
   return istDate(d);
