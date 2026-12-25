@@ -124,6 +124,11 @@ async def lifespan(app: FastAPI):
             await asyncio.to_thread(paper_quote_worker.stop)
         if candle_worker is not None:
             await asyncio.to_thread(candle_worker.stop)
+        app.state.dhan_feed_runner = None
+        app.state.dhan_candle_worker = None
+        app.state.dhan_paper_quote_worker = None
+        app.state.dhan_feed_start_error = None
+        app.state.dhan_paper_quote_worker_start_error = None
 
 
 app = FastAPI(
