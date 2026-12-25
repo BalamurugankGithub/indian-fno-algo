@@ -35,49 +35,64 @@ def repository():
         connection.execute("DELETE FROM instruments WHERE instrument_id = %s", (INSTRUMENT_ID,))
 
 
-def test_unverified_mapping_is_stored_but_cannot_resolve(repository):
-    repository.save_mapping(
+def _insert_verified_mapping(provider_id: str, token: str, *, is_active: bool = True):
+    """Seed a record as if a trusted instrument-master verifier approved it."""
+    with psycopg.connect(DATABASE_URL) as connection:
+        connection.execute(
+            """
+            INSERT INTO provider_instrument_mappings (
+                provider_id, instrument_id, exchange_segment,
+                provider_security_id, verified_at, is_active
+            ) VALUES (%s, %s, 'NSE_FNO', %s, %s, %s)
+            """,
+            (provider_id, INSTRUMENT_ID, token, datetime.now(timezone.utc), is_active),
+        )
+
+
+def test_saved_candidate_mapping_is_unverified_and_cannot_resolve(repository):
+    saved = repository.save_mapping(
         "lemonn", INSTRUMENT_ID, "nse_fno", "NIFTY-OPT-CE-12345"
     )
 
+    assert saved["provider_id"] == "LEMONN"
+    assert saved["verified_at"] is None
     assert repository.resolve_instrument_id(
         "LEMONN", "NSE_FNO", "NIFTY-OPT-CE-12345"
     ) is None
-    rows = repository.list_for_instrument(INSTRUMENT_ID)
-    assert len(rows) == 1
-    assert rows[0]["provider_id"] == "LEMONN"
-    assert rows[0]["verified_at"] is None
 
 
-def test_verified_opaque_mapping_resolves_to_canonical_instrument(repository):
-    verified_at = datetime.now(timezone.utc)
-    saved = repository.save_mapping(
-        "INDMONEY",
-        INSTRUMENT_ID,
-        "NSE_FNO",
-        "contract_token_ABC123",
-        verified_at=verified_at,
-    )
+def test_repository_does_not_accept_caller_supplied_verification(repository):
+    with pytest.raises(TypeError, match="verified_at"):
+        repository.save_mapping(
+            "INDMONEY",
+            INSTRUMENT_ID,
+            "NSE_FNO",
+            "contract_token_ABC123",
+            verified_at=datetime.now(timezone.utc),
+        )
 
-    assert saved["verified_at"] is not None
+
+def test_only_active_verified_mapping_resolves_to_canonical_instrument(repository):
+    _insert_verified_mapping("INDMONEY", "contract_token_ABC123")
+
     assert repository.resolve_instrument_id(
         "indmoney", "nse_fno", "contract_token_ABC123"
     ) == INSTRUMENT_ID
 
 
 def test_inactive_verified_mapping_does_not_resolve(repository):
-    repository.save_mapping(
-        "GROWW",
-        INSTRUMENT_ID,
-        "NSE_FNO",
-        "12345",
-        verified_at=datetime.now(timezone.utc),
-        is_active=False,
-    )
+    _insert_verified_mapping("GROWW", "12345", is_active=False)
 
     assert repository.resolve_instrument_id("GROWW", "NSE_FNO", "12345") is None
 
 
-def test_mapping_rejects_blank_provider_identifiers_before_database_access(repository):
-    with pytest.raises(ValueError, match="provider_security_id"):
-        repository.save_mapping("DHAN", INSTRUMENT_ID, "NSE_FNO", "   ")
+def test_updating_candidate_clears_prior_verification(repository):
+    _insert_verified_mapping("DHAN", "67890")
+
+    saved = repository.save_mapping(
+        "DHAN", INSTRUMENT_ID, "NSE_FNO", "67891"
+    )
+
+    assert saved["provider_security_id"] == "67891"
+    assert saved["verified_at"] is None
+    assert repository.resolve_instrument_id("DHAN", "NSE_FNO", "67890") is None

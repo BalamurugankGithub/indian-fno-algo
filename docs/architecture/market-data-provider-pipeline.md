@@ -11,6 +11,7 @@ The application consumes canonical candles rather than broker-specific payloads.
 - `POST /api/v1/market-data/replay/paper` sends each replayed candle through the existing paper-trading repository for the selected account.
 - The paper repository enforces its account/contract/interval watermark and processes risk checks, queued fills and protective exits.
 - The endpoint returns `PAPER_ONLY` and never calls a broker or places a live order.
+- Provider instrument mappings can be stored as candidates, but the repository does not let ordinary callers mark them verified. Unverified mappings cannot resolve feed events.
 
 ## API request
 
@@ -33,7 +34,7 @@ A future Dhan or other authorized provider adapter must:
 
 1. Verify official API eligibility, market-data subscription, F&O coverage, rate limits and terms before implementation.
 2. Keep credentials in environment/secret storage; never commit tokens.
-3. Map provider instrument tokens to canonical registered instrument IDs using an authoritative instrument master.
+3. Map provider instrument tokens to canonical registered instrument IDs using an authoritative instrument master. Only a trusted ingestion/verification workflow may set `verified_at`; API callers and ordinary candidate-mapping writes must not be able to assert verification.
 4. Normalize exchange timestamps to timezone-aware UTC and validate tick/candle quality.
 5. Handle reconnects, stale feeds, sequence gaps, duplicate messages and subscription limits.
 6. Emit only canonical market-data contracts. Strategies must not import provider SDKs or reference provider token formats.
