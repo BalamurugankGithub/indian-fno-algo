@@ -96,3 +96,11 @@ def test_updating_candidate_clears_prior_verification(repository):
     assert saved["provider_security_id"] == "67891"
     assert saved["verified_at"] is None
     assert repository.resolve_instrument_id("DHAN", "NSE_FNO", "67890") is None
+
+def test_list_verified_mappings_returns_only_active_numeric_dhan_tokens(repository):
+    _insert_verified_mapping("DHAN", "67890")
+    _insert_verified_mapping("DHAN", "67891", is_active=False)
+
+    assert repository.list_verified_mappings("DHAN") == {
+        (2, 67890): INSTRUMENT_ID,
+    }
