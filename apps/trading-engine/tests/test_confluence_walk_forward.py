@@ -76,6 +76,12 @@ def test_walk_forward_optimizes_only_on_training_and_reports_separate_validation
     assert result["methodology"]["training_and_validation_overlap"] is False
     assert result["methodology"]["selection"].startswith("parameters are selected using training")
     assert result["out_of_sample_summary"]["capital_resets_each_fold"] is True
+    summary = result["out_of_sample_summary"]
+    assert summary["win_count"] + summary["loss_count"] + summary["breakeven_count"] == summary["trade_count"]
+    assert 0 <= Decimal(summary["profitable_fold_rate"]) <= 1
+    assert summary["profitable_fold_count"] <= result["fold_count"]
+    assert "average_win" in summary and "average_loss" in summary
+    assert "best_fold_net_pnl" in summary and "worst_fold_net_pnl" in summary
     assert len(result["folds"]) == 2
     for fold in result["folds"]:
         assert fold["training_end"] < fold["validation_start"]
