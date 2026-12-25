@@ -200,7 +200,7 @@ export default function ConfluenceStrategyWorkbench() {
       const fasterSlow = Math.max(fasterFast + 1, slowPeriod - 4);
       const slowerFast = Math.min(500, fastPeriod + 2);
       const slowerSlow = Math.max(slowerFast + 1, Math.min(1000, slowPeriod + 4));
-      const stricterEntryMin = Math.min(90, Number(entryRsiMin) + 5);
+      const stricterEntryMin = Math.min(99, Number(entryRsiMin) + 5);
       const stricterEntryMax = Math.max(stricterEntryMin + 1, Number(entryRsiMax));
       const parameterCandidates = [
         baseline,
