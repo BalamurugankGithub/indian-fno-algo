@@ -193,6 +193,10 @@ class DhanMarketFeedRunner:
                 self._rejected_packets += 1
                 self._last_error = str(exc)[:500]
             return
+        # Cache every quality-gated tick for the read-only quote API even if
+        # a downstream bounded worker queue is temporarily full.
+        with self._lock:
+            self._latest_ticks[tick.instrument_id] = tick
         # Keep an independent bounded stream for quote-based paper execution.
         # Candle aggregation consumes the ordinary tick queue and may ignore
         # an old last-trade timestamp while the received bid/ask is still fresh.
@@ -211,7 +215,6 @@ class DhanMarketFeedRunner:
                 self._dropped_ticks += 1
             return
         with self._lock:
-            self._latest_ticks[tick.instrument_id] = tick
             self._accepted_ticks += 1
 
     def latest_ticks(self) -> list[dict]:
