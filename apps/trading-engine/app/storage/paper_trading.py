@@ -8,6 +8,8 @@ import psycopg
 from psycopg.rows import dict_row
 
 from app.contracts.market_data import Candle, Instrument, InstrumentType
+from app.contracts.market_tick import MarketTick
+from app.paper_quote_execution import evaluate_quote_fill
 from app.contracts.paper_trading import (
     PaperAccountCreate,
     PaperEntryOrderRequest,
@@ -628,10 +630,341 @@ class PaperTradingRepository:
 
         return {"filled_order_ids": filled, "rejected_orders": rejected, "automatic_exit_order_ids": auto_exits}
 
+
+    def set_quote_execution_enabled(self, account_id: str, enabled: bool) -> dict:
+        """Explicitly opt one paper account into or out of quote-driven fills."""
+        with psycopg.connect(self.database_url, row_factory=dict_row) as connection:
+            row = connection.execute(
+                """
+                UPDATE paper_accounts
+                SET live_quote_enabled = %s
+                WHERE account_id = %s
+                RETURNING account_id, live_quote_enabled
+                """,
+                (enabled, account_id),
+            ).fetchone()
+            if row is None:
+                raise ValueError("Unknown paper account")
+        return dict(row)
+
+    def process_quote(
+        self,
+        account_id: str,
+        tick: MarketTick,
+        enabled_underlyings: list[UnderlyingConfig],
+        *,
+        observed_at: datetime | None = None,
+    ) -> dict:
+        """Advance an opted-in paper account using one fresh two-sided quote.
+
+        This method only mutates the paper ledger. It has no broker order path.
+        Scheduled candle-bound orders are deliberately excluded.
+        """
+        now = observed_at or datetime.now(timezone.utc)
+        if now.tzinfo is None or now.utcoffset() is None:
+            raise ValueError("observed_at must include a timezone")
+        now = now.astimezone(timezone.utc)
+        if tick.received_at is None:
+            raise ValueError("Quote must include a local receipt timestamp")
+        received_at = tick.received_at.astimezone(timezone.utc)
+        age = now - received_at
+        if age > timedelta(seconds=2):
+            raise ValueError("Quote is stale")
+        if age < timedelta(seconds=-1):
+            raise ValueError("Quote receipt timestamp is in the future")
+        if (
+            tick.bid_price is None or tick.ask_price is None
+            or tick.bid_quantity is None or tick.ask_quantity is None
+            or tick.bid_quantity <= 0 or tick.ask_quantity <= 0
+            or tick.bid_price > tick.ask_price
+        ):
+            raise ValueError("Quote must contain valid two-sided top-of-book prices and quantities")
+
+        enabled = {item.symbol for item in enabled_underlyings}
+        filled: list[str] = []
+        rejected: list[dict] = []
+        waiting: list[dict] = []
+        automatic_exits: list[str] = []
+
+        with psycopg.connect(self.database_url, row_factory=dict_row) as connection:
+            with connection.transaction():
+                account = connection.execute(
+                    "SELECT * FROM paper_accounts WHERE account_id = %s FOR UPDATE",
+                    (account_id,),
+                ).fetchone()
+                if not account:
+                    raise ValueError("Unknown paper account")
+                if not account["live_quote_enabled"]:
+                    raise ValueError("Paper account has not explicitly enabled quote execution")
+
+                contract = self._contract(connection, tick.instrument_id)
+                if contract is None or not contract.is_active:
+                    raise ValueError("Quote must belong to an active registered derivative contract")
+                if contract.instrument_type != InstrumentType.OPTION:
+                    raise ValueError("Paper trading currently supports long option contracts only")
+                if contract.underlying_symbol not in enabled:
+                    raise ValueError("Contract underlying is not enabled")
+
+                connection.execute(
+                    """
+                    INSERT INTO paper_quote_watermarks (account_id, contract_id, last_received_at)
+                    VALUES (%s, %s, %s)
+                    ON CONFLICT (account_id, contract_id) DO NOTHING
+                    """,
+                    (account_id, tick.instrument_id, datetime.min.replace(tzinfo=timezone.utc)),
+                )
+                watermark = connection.execute(
+                    """
+                    SELECT last_received_at FROM paper_quote_watermarks
+                    WHERE account_id = %s AND contract_id = %s
+                    FOR UPDATE
+                    """,
+                    (account_id, tick.instrument_id),
+                ).fetchone()
+                if received_at <= watermark["last_received_at"]:
+                    raise ValueError("Duplicate or out-of-order paper quote")
+                connection.execute(
+                    """
+                    UPDATE paper_quote_watermarks SET last_received_at = %s
+                    WHERE account_id = %s AND contract_id = %s
+                    """,
+                    (received_at, account_id, tick.instrument_id),
+                )
+
+                orders = connection.execute(
+                    """
+                    SELECT * FROM paper_orders
+                    WHERE account_id = %s AND contract_id = %s
+                      AND status = 'PENDING' AND execution_timestamp IS NULL
+                    ORDER BY requested_at, order_id
+                    FOR UPDATE
+                    """,
+                    (account_id, tick.instrument_id),
+                ).fetchall()
+                cost_model = self._account_cost_model(account)
+                just_opened: set[str] = set()
+
+                for order in orders:
+                    if order["side"] == "BUY":
+                        existing_position = connection.execute(
+                            """
+                            SELECT 1 FROM paper_positions
+                            WHERE account_id = %s AND contract_id = %s AND status = 'OPEN'
+                            """,
+                            (account_id, tick.instrument_id),
+                        ).fetchone()
+                        if existing_position:
+                            connection.execute(
+                                "UPDATE paper_orders SET status = 'REJECTED', rejection_reason = 'POSITION_ALREADY_OPEN' WHERE order_id = %s",
+                                (order["order_id"],),
+                            )
+                            rejected.append({"order_id": str(order["order_id"]), "reason": "POSITION_ALREADY_OPEN"})
+                            continue
+
+                        decision = evaluate_quote_fill(
+                            tick, side="BUY", quantity=order["quantity"],
+                            tick_size=contract.tick_size,
+                            slippage_bps=account["slippage_bps"], now=now,
+                        )
+                        if decision.status != "FILLED":
+                            waiting.append({"order_id": str(order["order_id"]), "reason": decision.reason})
+                            continue
+                        entry_price = decision.fill_price
+                        if order["stop_loss_price"] >= entry_price or order["target_price"] <= entry_price:
+                            reason = "STOP_TARGET_NOT_VALID_AT_QUOTE_FILL"
+                            connection.execute(
+                                "UPDATE paper_orders SET status = 'REJECTED', rejection_reason = %s WHERE order_id = %s",
+                                (reason, order["order_id"]),
+                            )
+                            rejected.append({"order_id": str(order["order_id"]), "reason": reason})
+                            continue
+
+                        local_day = received_at.astimezone(IST).date()
+                        daily = connection.execute(
+                            """
+                            SELECT COALESCE(SUM(realized_pnl), 0) AS pnl
+                            FROM paper_trades
+                            WHERE account_id = %s AND realized_pnl IS NOT NULL
+                              AND (traded_at AT TIME ZONE 'Asia/Kolkata')::date = %s
+                            """,
+                            (account_id, local_day),
+                        ).fetchone()
+                        open_risk_row = connection.execute(
+                            "SELECT COALESCE(SUM(open_risk), 0) AS risk FROM paper_positions WHERE account_id = %s AND status = 'OPEN'",
+                            (account_id,),
+                        ).fetchone()
+                        estimated_cost_per_lot = (
+                            _order_costs(entry_price, contract.lot_size, "BUY", type("Costs", (), cost_model)())
+                            + _order_costs(order["stop_loss_price"], contract.lot_size, "SELL", type("Costs", (), cost_model)())
+                        )
+                        slippage_per_unit = entry_price * account["slippage_bps"] / Decimal("10000")
+                        sizing = calculate_position_size(PositionSizingRequest(
+                            contract=contract,
+                            direction=TradeDirection.BUY,
+                            entry_price=entry_price,
+                            stop_loss_price=order["stop_loss_price"],
+                            target_price=order["target_price"],
+                            available_capital=account["starting_capital"],
+                            risk_percent=account["risk_percent"],
+                            max_capital_usage_percent=account["max_capital_usage_percent"],
+                            estimated_round_trip_cost_per_lot=estimated_cost_per_lot,
+                            slippage_per_unit=slippage_per_unit,
+                            daily_realized_loss=max(ZERO, -daily["pnl"]),
+                            max_daily_loss_percent=account["max_daily_loss_percent"],
+                            current_open_risk=open_risk_row["risk"],
+                            max_total_open_risk_percent=account["max_total_open_risk_percent"],
+                            max_lots=order["lots"],
+                        ))
+                        if not sizing["allowed"] or sizing["lots"] < order["lots"]:
+                            reason = sizing["reason"] or "REQUESTED_LOTS_EXCEED_RISK_LIMIT"
+                            connection.execute(
+                                "UPDATE paper_orders SET status = 'REJECTED', rejection_reason = %s WHERE order_id = %s",
+                                (reason, order["order_id"]),
+                            )
+                            rejected.append({"order_id": str(order["order_id"]), "reason": reason, "risk_check": sizing})
+                            continue
+
+                        quantity = order["quantity"]
+                        entry_cost = _order_costs(entry_price, quantity, "BUY", type("Costs", (), cost_model)())
+                        debit = entry_price * quantity + entry_cost
+                        if debit > account["available_cash"]:
+                            reason = "INSUFFICIENT_PAPER_CASH"
+                            connection.execute(
+                                "UPDATE paper_orders SET status = 'REJECTED', rejection_reason = %s WHERE order_id = %s",
+                                (reason, order["order_id"]),
+                            )
+                            rejected.append({"order_id": str(order["order_id"]), "reason": reason})
+                            continue
+
+                        position_id = str(uuid4())
+                        open_risk = Decimal(sizing["estimated_loss_at_stop"])
+                        connection.execute(
+                            "UPDATE paper_accounts SET available_cash = available_cash - %s WHERE account_id = %s",
+                            (debit, account_id),
+                        )
+                        account["available_cash"] -= debit
+                        connection.execute(
+                            """
+                            UPDATE paper_orders SET status = 'FILLED', fill_timestamp = %s, fill_price = %s
+                            WHERE order_id = %s
+                            """,
+                            (received_at, entry_price, order["order_id"]),
+                        )
+                        connection.execute(
+                            """
+                            INSERT INTO paper_positions (
+                                position_id, account_id, contract_id, entry_order_id,
+                                lots, quantity, entry_price, stop_loss_price, target_price,
+                                open_risk, entry_cost, opened_at, status
+                            ) VALUES (%s::uuid, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, 'OPEN')
+                            """,
+                            (position_id, account_id, tick.instrument_id, order["order_id"],
+                             order["lots"], quantity, entry_price, order["stop_loss_price"],
+                             order["target_price"], open_risk, entry_cost, received_at),
+                        )
+                        connection.execute(
+                            """
+                            INSERT INTO paper_trades (
+                                trade_id, account_id, order_id, position_id, contract_id,
+                                side, lots, quantity, fill_price, costs, traded_at
+                            ) VALUES (%s::uuid, %s, %s, %s::uuid, %s, 'BUY', %s, %s, %s, %s, %s)
+                            """,
+                            (str(uuid4()), account_id, order["order_id"], position_id,
+                             tick.instrument_id, order["lots"], quantity, entry_price,
+                             entry_cost, received_at),
+                        )
+                        filled.append(str(order["order_id"]))
+                        just_opened.add(position_id)
+                    else:
+                        position = connection.execute(
+                            """
+                            SELECT * FROM paper_positions
+                            WHERE position_id = %s::uuid AND account_id = %s AND status = 'OPEN'
+                            FOR UPDATE
+                            """,
+                            (str(order["position_id"]), account_id),
+                        ).fetchone()
+                        if not position:
+                            connection.execute(
+                                "UPDATE paper_orders SET status = 'REJECTED', rejection_reason = 'POSITION_NOT_OPEN' WHERE order_id = %s",
+                                (order["order_id"],),
+                            )
+                            rejected.append({"order_id": str(order["order_id"]), "reason": "POSITION_NOT_OPEN"})
+                            continue
+                        decision = evaluate_quote_fill(
+                            tick, side="SELL", quantity=position["quantity"],
+                            tick_size=contract.tick_size,
+                            slippage_bps=account["slippage_bps"], now=now,
+                        )
+                        if decision.status != "FILLED":
+                            waiting.append({"order_id": str(order["order_id"]), "reason": decision.reason})
+                            continue
+                        self._close_position(
+                            connection, account, position, order, received_at,
+                            decision.fill_price, "MANUAL_EXIT", cost_model,
+                            fill_price_override=decision.fill_price,
+                        )
+                        filled.append(str(order["order_id"]))
+
+                positions = connection.execute(
+                    """
+                    SELECT * FROM paper_positions
+                    WHERE account_id = %s AND contract_id = %s AND status = 'OPEN'
+                    FOR UPDATE
+                    """,
+                    (account_id, tick.instrument_id),
+                ).fetchall()
+                for position in positions:
+                    if str(position["position_id"]) in just_opened:
+                        continue
+                    if tick.bid_price <= position["stop_loss_price"]:
+                        reason = "STOP_LOSS"
+                    elif tick.bid_price >= position["target_price"]:
+                        reason = "TAKE_PROFIT"
+                    else:
+                        continue
+                    decision = evaluate_quote_fill(
+                        tick, side="SELL", quantity=position["quantity"],
+                        tick_size=contract.tick_size,
+                        slippage_bps=account["slippage_bps"], now=now,
+                    )
+                    if decision.status != "FILLED":
+                        waiting.append({"position_id": str(position["position_id"]), "reason": decision.reason})
+                        continue
+                    synthetic_order_id = str(uuid4())
+                    connection.execute(
+                        """
+                        INSERT INTO paper_orders (
+                            order_id, account_id, client_order_id, contract_id, position_id,
+                            side, lots, quantity, status, requested_at
+                        ) VALUES (%s::uuid, %s, %s, %s, %s::uuid, 'SELL', %s, %s, 'PENDING', %s)
+                        """,
+                        (synthetic_order_id, account_id, f"AUTO-{synthetic_order_id}",
+                         tick.instrument_id, str(position["position_id"]),
+                         position["lots"], position["quantity"], received_at),
+                    )
+                    synthetic_order = {"order_id": synthetic_order_id}
+                    self._close_position(
+                        connection, account, position, synthetic_order, received_at,
+                        decision.fill_price, reason, cost_model,
+                        fill_price_override=decision.fill_price,
+                    )
+                    automatic_exits.append(synthetic_order_id)
+
+        return {
+            "execution_mode": "PAPER_ONLY",
+            "quote_received_at": received_at,
+            "filled_order_ids": filled,
+            "waiting_orders": waiting,
+            "rejected_orders": rejected,
+            "automatic_exit_order_ids": automatic_exits,
+        }
+
     @staticmethod
     def _close_position(connection, account: dict, position: dict, order: dict,
-                        timestamp: datetime, raw_price: Decimal, reason: str, cost_model: dict) -> None:
-        exit_price = _fill_price(raw_price, "SELL", account["slippage_bps"])
+                        timestamp: datetime, raw_price: Decimal, reason: str, cost_model: dict,
+                        *, fill_price_override: Decimal | None = None) -> None:
+        exit_price = fill_price_override if fill_price_override is not None else _fill_price(raw_price, "SELL", account["slippage_bps"])
         exit_cost = _order_costs(exit_price, position["quantity"], "SELL", type("Costs", (), cost_model)())
         gross = (exit_price - position["entry_price"]) * position["quantity"]
         net = gross - position["entry_cost"] - exit_cost
