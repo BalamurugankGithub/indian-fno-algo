@@ -1,5 +1,5 @@
 import os
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, time, timedelta, timezone
 from decimal import Decimal
 from uuid import uuid4
 from zoneinfo import ZoneInfo
@@ -682,6 +682,9 @@ class PaperTradingRepository:
             raise ValueError("Quote is stale")
         if age < timedelta(seconds=-1):
             raise ValueError("Quote receipt timestamp is in the future")
+        local_received_at = received_at.astimezone(IST)
+        if local_received_at.weekday() >= 5 or not time(9, 15) <= local_received_at.time() < time(15, 30):
+            raise ValueError("Quote is outside the regular NSE trading session")
         if (
             tick.bid_price is None or tick.ask_price is None
             or tick.bid_quantity is None or tick.ask_quantity is None
