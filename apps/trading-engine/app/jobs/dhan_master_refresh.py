@@ -5,7 +5,6 @@ from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from app.ingestion.dhan_instrument_master import (
-    DhanInstrumentMasterError,
     fetch_dhan_instrument_master,
 )
 from app.ingestion.provider_instrument_master import parse_provider_instrument_master
