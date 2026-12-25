@@ -113,7 +113,9 @@ class ProviderInstrumentMappingRepository:
                 (canonical_id,),
             ).fetchall()
         return [dict(row) for row in rows]
-    def list_verified_mappings(self, provider_id: str) -> dict[tuple[int, int], str]:
+    def list_verified_mappings(
+        self, provider_id: str, instrument_ids: set[str] | None = None
+    ) -> dict[tuple[int, int], str]:
         """Load the active, verified Dhan segment/security-ID snapshot.
 
         Dhan binary feed segment codes are mapped from the provider's named
@@ -121,6 +123,8 @@ class ProviderInstrumentMappingRepository:
         segments are excluded rather than guessed.
         """
         provider = self._required(provider_id, "provider_id").upper()
+        if instrument_ids is not None and not instrument_ids:
+            return {}
         segment_codes = {
             "IDX_I": 0, "NSE_EQ": 1, "NSE_FNO": 2,
             "NSE_CURRENCY": 3, "BSE_EQ": 4, "MCX_COMM": 5,
@@ -138,9 +142,15 @@ class ProviderInstrumentMappingRepository:
                  AND (canonical.expiry_date IS NULL OR canonical.expiry_date >= %s)
                 WHERE mapping.provider_id = %s AND mapping.is_active = TRUE
                   AND mapping.verified_at IS NOT NULL
+                  AND (%s::text[] IS NULL OR mapping.instrument_id = ANY(%s))
                 ORDER BY mapping.exchange_segment, mapping.provider_security_id
                 """,
-                (datetime.now(ZoneInfo('Asia/Kolkata')).date(), provider),
+                (
+                    datetime.now(ZoneInfo('Asia/Kolkata')).date(),
+                    provider,
+                    list(instrument_ids) if instrument_ids is not None else None,
+                    list(instrument_ids) if instrument_ids is not None else None,
+                ),
             ).fetchall()
         mappings: dict[tuple[int, int], str] = {}
         for segment, security_id, instrument_id in rows:
