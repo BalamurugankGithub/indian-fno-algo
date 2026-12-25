@@ -337,7 +337,7 @@ body{background:#080f1a}
 .live-chain-table-title { display: flex; justify-content: space-between; gap: 12px; padding: 14px 18px; border-bottom: 1px solid var(--border, #303746); }
 .live-chain-table-title span { color: var(--muted, #9ca3af); font-size: 12px; }
 .live-chain-scroll { overflow-x: auto; }
-.live-chain-table { width: 100%; min-width: 760px; border-collapse: collapse; font-size: 12px; font-variant-numeric: tabular-nums; }
+.live-chain-table { width: 100%; min-width: 980px; border-collapse: collapse; font-size: 12px; font-variant-numeric: tabular-nums; }
 .live-chain-table th, .live-chain-table td { padding: 10px 12px; text-align: right; border-bottom: 1px solid var(--border, #303746); white-space: nowrap; }
 .live-chain-table thead th { color: var(--muted, #9ca3af); font-size: 10px; letter-spacing: .06em; background: rgba(127,127,127,.06); }
 .live-chain-table thead th:first-child { text-align: center; }
