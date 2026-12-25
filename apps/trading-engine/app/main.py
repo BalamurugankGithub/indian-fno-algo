@@ -1181,9 +1181,18 @@ async def get_dhan_index_history(
 
     try:
         semaphore = asyncio.Semaphore(5)
+        rate_lock = asyncio.Lock()
+        last_request_at = 0.0
         async with httpx.AsyncClient(timeout=45.0) as client:
             async def bounded_fetch(first: date, last: date):
+                nonlocal last_request_at
                 async with semaphore:
+                    async with rate_lock:
+                        loop = asyncio.get_running_loop()
+                        delay = 0.21 - (loop.time() - last_request_at)
+                        if delay > 0:
+                            await asyncio.sleep(delay)
+                        last_request_at = loop.time()
                     return await fetch_window(client, first, last)
             batches = await asyncio.gather(*(bounded_fetch(first, last) for first, last in request_dates))
         rows_by_timestamp = {row["timestamp"]: row for batch in batches for row in batch}
