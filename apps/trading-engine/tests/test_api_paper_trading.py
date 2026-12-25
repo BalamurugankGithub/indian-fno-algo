@@ -213,3 +213,33 @@ def test_paper_quote_processing_rejects_missing_depth():
         }
     })
     assert response.status_code == 422
+
+
+def test_paper_account_list_returns_only_repository_paper_accounts(monkeypatch):
+    class FakeRepository:
+        def list_accounts(self):
+            return [{
+                "account_id": "paper-nifty-research",
+                "starting_capital": "100000.0000",
+                "available_cash": "100000.0000",
+                "live_quote_enabled": False,
+                "created_at": "2026-12-25T10:00:00Z",
+            }]
+
+    monkeypatch.setattr("app.main.PaperTradingRepository", FakeRepository)
+    response = client.get("/api/v1/paper/accounts")
+
+    assert response.status_code == 200
+    assert response.json()["count"] == 1
+    assert response.json()["accounts"][0]["account_id"] == "paper-nifty-research"
+    assert response.json()["accounts"][0]["live_quote_enabled"] is False
+
+
+def test_paper_account_list_returns_service_unavailable_without_database(monkeypatch):
+    def fail(*args, **kwargs):
+        raise RuntimeError("DATABASE_URL is not configured")
+
+    monkeypatch.setattr("app.main.PaperTradingRepository", fail)
+    response = client.get("/api/v1/paper/accounts")
+
+    assert response.status_code == 503
