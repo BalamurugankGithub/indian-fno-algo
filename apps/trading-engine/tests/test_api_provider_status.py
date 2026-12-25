@@ -31,3 +31,18 @@ def test_provider_status_defaults_dhan_to_disabled(monkeypatch):
     assert dhan["readiness"] == "DISABLED"
     assert dhan["credentials_ready"] is False
     assert dhan["can_connect"] is False
+
+
+
+def test_provider_status_does_not_misrepresent_historical_replay_as_live():
+    response = client.get("/api/v1/providers/status")
+    assert response.status_code == 200
+    replay = next(
+        item for item in response.json()["providers"]
+        if item["provider_id"] == "POSTGRES_REPLAY"
+    )
+    assert replay["readiness"] == "AVAILABLE"
+    assert replay["provider_type"] == "HISTORICAL_REPLAY"
+    assert replay["credentials_ready"] is False
+    assert replay["can_connect"] is False
+    assert replay["live_connection_implemented"] is False
