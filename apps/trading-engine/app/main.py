@@ -18,7 +18,7 @@ from app.providers.registry import MarketDataProviderRegistry
 from app.providers.dhan import DhanSettings
 from app.contracts.backtesting import BacktestRequest
 from app.contracts.derivative_backtesting import DerivativeBacktestRequest
-from app.contracts.strategy_signals import StrategySignalRequest
+from app.contracts.strategy_signals import StrategySignalRequest, ConfluenceStrategyRequest
 from app.contracts.risk import PositionSizingRequest
 from app.contracts.paper_trading import (
     PaperAccountCreate,
@@ -31,6 +31,7 @@ from app.risk.position_sizing import calculate_position_size
 from app.backtesting.engine import run_ema_crossover_backtest
 from app.backtesting.derivatives import run_long_option_backtest
 from app.strategies.ema_crossover import generate_ema_crossover_signals
+from app.strategies.confluence import generate_confluence_signals
 from app.contracts.indicators import IndicatorCalculationRequest
 from app.indicators.technical import calculate_technical_indicators
 from app.ingestion.csv_candles import parse_candle_csv
@@ -833,6 +834,15 @@ def generate_strategy_signals(request: StrategySignalRequest) -> dict:
     """Generate close-confirmed strategy signals without submitting orders."""
     try:
         return generate_ema_crossover_signals(request)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@app.post("/api/v1/strategies/confluence/signals")
+def generate_confluence_strategy_signals(request: ConfluenceStrategyRequest) -> dict:
+    """Generate close-confirmed EMA/RSI/VWAP/ATR confluence signals only."""
+    try:
+        return generate_confluence_signals(request)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
