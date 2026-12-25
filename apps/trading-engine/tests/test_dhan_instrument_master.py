@@ -9,11 +9,11 @@ from app.ingestion import dhan_instrument_master as dhan
 HEADER = (
     "SEM_SMST_SECURITY_ID,SEM_EXM_EXCH_ID,SEM_SEGMENT,SEM_INSTRUMENT_NAME,"
     "SEM_TRADING_SYMBOL,SEM_LOT_UNITS,SEM_TICK_SIZE,SEM_EXPIRY_DATE,"
-    "SEM_STRIKE_PRICE,SEM_OPTION_TYPE\n"
+    "SEM_STRIKE_PRICE,SEM_OPTION_TYPE,SM_SYMBOL_NAME\n"
 )
 VALID = HEADER + (
-    "12345,NSE,D,OPTIDX,NIFTY27JAN27000CE,65,0.05,2027-01-28,27000,CE\n"
-    "13,NSE,I,INDEX,NIFTY,1,0.05,,,\n"
+    "12345,NSE,D,OPTIDX,NIFTY27JAN27000CE,65,0.05,2027-01-28,27000,CE,NIFTY\n"
+    "13,NSE,I,INDEX,NIFTY,1,0.05,,,,NIFTY\n"
 )
 
 
@@ -46,7 +46,7 @@ def test_dhan_download_normalizes_official_rows_and_keeps_source(monkeypatch):
     assert source == dhan.DHAN_COMPACT_MASTER_URL
     assert digest == hashlib.sha256(VALID.encode()).hexdigest()
     assert seen["url"] == dhan.DHAN_COMPACT_MASTER_URL
-    assert "NSE_FNO,12345,NIFTY27JAN27000CE" in normalized
+    assert "NSE_FNO,12345,NIFTY27JAN27000CE,NIFTY" in normalized
     assert "IDX_I,13,NIFTY" in normalized
 
 
