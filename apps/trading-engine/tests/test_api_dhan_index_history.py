@@ -43,7 +43,7 @@ def test_dhan_index_history_uses_verified_idx_mapping_and_real_api_payload(monke
     )
     monkeypatch.setattr(
         "app.main.DhanSettings.from_env",
-        lambda: SimpleNamespace(data_api_subscribed=True, access_token="test-token"),
+        lambda: SimpleNamespace(enabled=False, data_api_subscribed=True, client_id=None, access_token="test-token", auto_start=False),
     )
     monkeypatch.setattr(
         "app.main.ProviderInstrumentMappingRepository",
