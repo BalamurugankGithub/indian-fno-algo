@@ -23,6 +23,23 @@ type BacktestResponse = {
   trades: Array<{ entry_timestamp: string; exit_timestamp: string; entry_price: string; exit_price: string; net_pnl: string; exit_reason: string }>;
   execution_assumptions: Record<string, string>;
 };
+type WalkForwardResponse = {
+  fold_count: number;
+  out_of_sample_summary: {
+    net_pnl: string; trade_count: number; win_rate: string;
+    profit_factor: string | null; max_fold_drawdown: string;
+    total_costs: string; gross_pnl: string;
+    capital_per_fold: string; capital_resets_each_fold: boolean;
+  };
+  folds: Array<{
+    fold: number; training_start: string; training_end: string;
+    validation_start: string; validation_end: string;
+    selected_parameters: { fast_period: number; slow_period: number };
+    training_metrics: { net_pnl: string; max_drawdown: string; trade_count: number };
+    validation_metrics: { net_pnl: string; max_drawdown: string; trade_count: number };
+    validation_trade_count: number;
+  }>;
+};
 
 const intervalMinutes: Record<string, number> = {
   "1m": 1, "3m": 3, "5m": 5, "15m": 15, "30m": 30, "1h": 60, "1d": 1440,
@@ -68,6 +85,11 @@ export default function ConfluenceStrategyWorkbench() {
   const [quantity, setQuantity] = useState(1);
   const [result, setResult] = useState<SignalResponse | null>(null);
   const [backtest, setBacktest] = useState<BacktestResponse | null>(null);
+  const [walkForward, setWalkForward] = useState<WalkForwardResponse | null>(null);
+  const [walkForwardLoading, setWalkForwardLoading] = useState(false);
+  const [walkForwardError, setWalkForwardError] = useState("");
+  const [trainingBars, setTrainingBars] = useState(250);
+  const [testingBars, setTestingBars] = useState(50);
   const [loading, setLoading] = useState(false);
   const [backtestLoading, setBacktestLoading] = useState(false);
   const [error, setError] = useState("");
@@ -118,7 +140,7 @@ export default function ConfluenceStrategyWorkbench() {
   }
 
   async function generateSignals() {
-    setLoading(true); setError(""); setNotice(""); setResult(null); setBacktest(null);
+    setLoading(true); setError(""); setNotice(""); setResult(null); setBacktest(null); setWalkForward(null);
     try {
       const payload = await buildStrategyPayload();
       const response = await api<SignalResponse>("/api/v1/strategies/confluence/signals", {
@@ -137,7 +159,7 @@ export default function ConfluenceStrategyWorkbench() {
       setError("Starting capital and quantity must be positive.");
       return;
     }
-    setBacktestLoading(true); setError(""); setNotice(""); setBacktest(null);
+    setBacktestLoading(true); setError(""); setNotice(""); setBacktest(null); setWalkForward(null);
     try {
       const payload = await buildStrategyPayload();
       const response = await api<BacktestResponse>("/api/v1/backtests/confluence/run", {
@@ -152,6 +174,59 @@ export default function ConfluenceStrategyWorkbench() {
     } catch (err) {
       setError(err instanceof Error ? err.message : "Confluence backtest failed.");
     } finally { setBacktestLoading(false); }
+  }
+
+  async function runWalkForward() {
+    if (trainingBars < 50 || testingBars < 20) {
+      setWalkForwardError("Training bars must be at least 50 and validation bars at least 20.");
+      return;
+    }
+    setWalkForwardLoading(true); setWalkForwardError(""); setWalkForward(null); setBacktest(null);
+    try {
+      const payload = await buildStrategyPayload();
+      const candles = (payload.strategy.candles as Candle[]).length;
+      if (candles < trainingBars + testingBars) {
+        throw new Error(`Walk-forward requires at least ${trainingBars + testingBars} stored candles; found ${candles}.`);
+      }
+      const alternateFast = Math.max(2, fastPeriod - 2);
+      const alternateSlow = Math.max(alternateFast + 1, slowPeriod - 4);
+      const parameterSets = [
+        {
+          fast_period: fastPeriod, slow_period: slowPeriod,
+          entry_rsi_min: entryRsiMin, entry_rsi_max: entryRsiMax,
+          exit_rsi_below: exitRsiBelow, stop_atr_multiple: stopAtr,
+          target_atr_multiple: targetAtr,
+        },
+        {
+          fast_period: alternateFast, slow_period: alternateSlow,
+          entry_rsi_min: entryRsiMin, entry_rsi_max: entryRsiMax,
+          exit_rsi_below: exitRsiBelow, stop_atr_multiple: stopAtr,
+          target_atr_multiple: targetAtr,
+        },
+      ];
+      if (parameterSets[0].fast_period === parameterSets[1].fast_period
+          && parameterSets[0].slow_period === parameterSets[1].slow_period) {
+        parameterSets[1].fast_period = fastPeriod + 1;
+        parameterSets[1].slow_period = slowPeriod + 2;
+      }
+      const response = await api<WalkForwardResponse>("/api/v1/backtests/confluence/walk-forward", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          strategy: payload.strategy,
+          training_bars: trainingBars,
+          testing_bars: testingBars,
+          step_bars: testingBars,
+          parameter_sets: parameterSets,
+          starting_capital: capital,
+          quantity,
+          costs: { brokerage_per_order: "20", slippage_bps: "5" },
+        }),
+      });
+      setWalkForward(response);
+      setNotice("Walk-forward evaluation completed. Parameters were selected only on each training window.");
+    } catch (err) {
+      setWalkForwardError(err instanceof Error ? err.message : "Walk-forward evaluation failed.");
+    } finally { setWalkForwardLoading(false); }
   }
 
   return (
@@ -189,6 +264,12 @@ export default function ConfluenceStrategyWorkbench() {
         <label>Quantity (units)<input type="number" min="1" max="100000" value={quantity} onChange={e => setQuantity(Number(e.target.value))} /></label>
         <button className="refresh-button secondary-action" onClick={() => void runBacktest()} disabled={loading || backtestLoading || !start || !end || new Date(start) >= new Date(end)}>{backtestLoading ? "Backtesting…" : "Run confluence backtest"}</button>
       </div>
+      <div className="walk-forward-controls">
+        <label>Training bars<input type="number" min="50" max="50000" value={trainingBars} onChange={e => setTrainingBars(Number(e.target.value))} /></label>
+        <label>Validation bars<input type="number" min="20" max="10000" value={testingBars} onChange={e => setTestingBars(Number(e.target.value))} /></label>
+        <button className="refresh-button secondary-action" onClick={() => void runWalkForward()} disabled={loading || backtestLoading || walkForwardLoading || !start || !end || new Date(start) >= new Date(end)}>{walkForwardLoading ? "Validating…" : "Run walk-forward validation"}</button>
+      </div>
+      {walkForwardError && <div className="notice paper-error" role="alert">{walkForwardError}</div>}
       {error && <div className="notice paper-error" role="alert">{error}</div>}
       {notice && <p className="explorer-feedback" role="status">{notice}</p>}
       {result && <>
@@ -224,6 +305,28 @@ export default function ConfluenceStrategyWorkbench() {
           <tbody>{backtest.trades.map((trade, index) => <tr key={index}><td>{new Date(trade.entry_timestamp).toLocaleString("en-IN")}</td><td>{new Date(trade.exit_timestamp).toLocaleString("en-IN")}</td><td>{display(trade.entry_price)}</td><td>{display(trade.exit_price)}</td><td className={Number(trade.net_pnl) >= 0 ? "up" : "down"}>{display(trade.net_pnl)}</td><td>{trade.exit_reason.replace(/_/g, " ")}</td></tr>)}
           {backtest.trades.length === 0 && <tr><td colSpan={6} className="empty-cell">No completed trades in this range.</td></tr>}</tbody></table></div>
         <p className="muted footnote">Fill timing: {backtest.execution_assumptions.fill_timing}. Costs and slippage are applied. Backtest-only; no paper or live orders.</p>
+      </div>}
+      {walkForward && <div className="backtest-results walk-forward-results">
+        <h3>Out-of-sample walk-forward results</h3>
+        <div className="explorer-stats result-stats">
+          <div><span className="eyebrow">VALIDATION NET P&amp;L</span><strong className={Number(walkForward.out_of_sample_summary.net_pnl) >= 0 ? "up" : "down"}>₹{display(walkForward.out_of_sample_summary.net_pnl)}</strong></div>
+          <div><span className="eyebrow">FOLDS</span><strong>{walkForward.fold_count}</strong></div>
+          <div><span className="eyebrow">VALIDATION TRADES</span><strong>{display(walkForward.out_of_sample_summary.trade_count)}</strong></div>
+          <div><span className="eyebrow">WIN RATE</span><strong>{display(Number(walkForward.out_of_sample_summary.win_rate) * 100)}%</strong></div>
+          <div><span className="eyebrow">PROFIT FACTOR</span><strong>{display(walkForward.out_of_sample_summary.profit_factor)}</strong></div>
+          <div><span className="eyebrow">MAX FOLD DRAWDOWN</span><strong>{display(Number(walkForward.out_of_sample_summary.max_fold_drawdown) * 100)}%</strong></div>
+        </div>
+        <div className="table-scroll"><table className="data-table">
+          <thead><tr><th>Fold</th><th>Training end</th><th>Validation range</th><th>Selected EMA</th><th>Training P&amp;L</th><th>Validation P&amp;L</th><th>Validation trades</th></tr></thead>
+          <tbody>{walkForward.folds.map(fold => <tr key={fold.fold}>
+            <td>{fold.fold}</td><td>{new Date(fold.training_end).toLocaleString("en-IN")}</td>
+            <td>{new Date(fold.validation_start).toLocaleDateString("en-IN")} – {new Date(fold.validation_end).toLocaleDateString("en-IN")}</td>
+            <td>{fold.selected_parameters.fast_period}/{fold.selected_parameters.slow_period}</td>
+            <td>{display(fold.training_metrics.net_pnl)}</td><td className={Number(fold.validation_metrics.net_pnl) >= 0 ? "up" : "down"}>{display(fold.validation_metrics.net_pnl)}</td>
+            <td>{fold.validation_trade_count}</td>
+          </tr>)}</tbody>
+        </table></div>
+        <p className="muted footnote">Each fold resets capital. The displayed result is the sum of non-overlapping validation folds; it is not a compounded portfolio curve. Parameter selection uses training data only.</p>
       </div>}
       <p className="paper-safety"><strong>Safety:</strong> Underlying candles are not option prices. This workbench does not select an option contract or submit orders. Use the canonical option selector and lot-sized derivative backtest for contract-specific research.</p>
     </section>
