@@ -58,7 +58,7 @@ def test_dhan_download_uses_detailed_master_and_derivative_underlying(monkeypatc
     assert seen["url"] == dhan.DHAN_DETAILED_MASTER_URL
     assert digest == hashlib.sha256(DETAILED.encode()).hexdigest()
     assert "NSE_FNO,12345,NIFTY 28 JAN 27000 CALL,NIFTY,2027-01-28,27000,CE,65,0.05" in normalized
-    assert "NSE_FNO,12346,BANKNIFTY FUT,BANKNIFTY,2027-01-28,0,,30,0.05" in normalized
+    assert "NSE_FNO,12346,BANKNIFTY FUT,BANKNIFTY,2027-01-28,,,30,0.05" in normalized
 
 
 def test_dhan_download_retains_compact_alias_compatibility(monkeypatch):
