@@ -13,6 +13,16 @@ type Provider = {
   credentials_ready: boolean;
   can_connect: boolean;
   live_connection_implemented: boolean;
+  feed?: {
+    paper_quote_execution?: {
+      status: string;
+      seen_quotes?: number;
+      processed_account_quotes?: number;
+      filled_orders?: number;
+      waiting_orders?: number;
+      rejected_orders?: number;
+    };
+  };
 };
 type ProviderStatus = { providers: Provider[]; live_order_execution: string };
 type Underlying = { symbol: string; display_name: string; exchange: string; enabled: boolean };
@@ -108,7 +118,7 @@ export default function App() {
           {providers?.providers.length ? providers.providers.map((provider) => (
             <div className="data-row" key={provider.provider_id}>
               <div><strong>{provider.provider_id.replace(/_/g, " ")}</strong><p className="muted small">{provider.enabled ? "Enabled in configuration" : "Not enabled"}</p></div>
-              <div className="row-status"><StatusValue value={provider.readiness} good={provider.can_connect} /><span className="muted tiny">{provider.can_connect ? "Connection available" : provider.credentials_ready ? "Adapter not connected" : "Credentials / setup pending"}</span></div>
+              <div className="row-status"><StatusValue value={provider.readiness} good={provider.can_connect} /><span className="muted tiny">{provider.can_connect ? "Connection available" : provider.credentials_ready ? "Adapter not connected" : "Credentials / setup pending"}</span>{provider.provider_id === "DHAN" && provider.feed?.paper_quote_execution && <span className="muted tiny">Paper quote worker: {provider.feed.paper_quote_execution.status.replace(/_/g, " ")} · {provider.feed.paper_quote_execution.filled_orders ?? 0} fills</span>}</div>
             </div>
           )) : <p className="muted">Provider information is unavailable.</p>}
           <p className="muted footnote">Readiness is configuration metadata; it does not mean a live market-data stream is connected.</p>
