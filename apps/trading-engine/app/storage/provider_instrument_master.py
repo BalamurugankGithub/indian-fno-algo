@@ -291,9 +291,9 @@ class ProviderInstrumentMasterRepository:
             raise ValueError("Index mapping selections must have unique rows and canonical instruments")
         allowed = {
             f"{exchange}:{symbol}:INDEX": {
-                "NIFTY": {"NIFTY", "NIFTY50"},
-                "BANKNIFTY": {"BANKNIFTY", "NIFTYBANK"},
-                "SENSEX": {"SENSEX", "BSESENSEX"},
+                "NIFTY": {"NIFTY", "NIFTY50", "NIFTY50INDEX"},
+                "BANKNIFTY": {"BANKNIFTY", "NIFTYBANK", "NIFTYBANKINDEX"},
+                "SENSEX": {"SENSEX", "BSESENSEX", "SENSEXINDEX", "BSESENSEXINDEX"},
             }.get(symbol, {symbol})
             for symbol, exchange in (
                 (item, "NSE" if item in {"NIFTY", "BANKNIFTY"} else "BSE")
