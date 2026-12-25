@@ -28,7 +28,8 @@ def run_confluence_backtest(request: ConfluenceBacktestRequest) -> dict:
         exit_cost = _order_costs(exit_price, quantity, "SELL", costs)
         total_costs = position["entry_cost"] + exit_cost
         net = gross - total_costs
-        cash += gross - exit_cost
+        # Return sale proceeds to cash; the entry premium was paid when opening.
+        cash += exit_price * quantity - exit_cost
         trades.append({
             "direction": "LONG",
             "entry_signal_timestamp": position["entry_signal_timestamp"],
@@ -51,7 +52,12 @@ def run_confluence_backtest(request: ConfluenceBacktestRequest) -> dict:
             if action == "ENTER_LONG" and position is None:
                 entry_price = _fill_price(candle.open, "BUY", costs.slippage_bps)
                 entry_cost = _order_costs(entry_price, quantity, "BUY", costs)
-                cash -= entry_cost
+                required_cash = entry_price * quantity + entry_cost
+                if cash < required_cash:
+                    raise ValueError(
+                        "insufficient available capital for option premium and entry costs"
+                    )
+                cash -= required_cash
                 position = {
                     "entry_price": entry_price,
                     "entry_cost": entry_cost,
@@ -71,12 +77,12 @@ def run_confluence_backtest(request: ConfluenceBacktestRequest) -> dict:
                 signal["signal_timestamp"],
             )
 
-        unrealized = ZERO
-        if position is not None:
-            unrealized = (candle.close - position["entry_price"]) * quantity
+        # Cash excludes the premium while the long option is open. Mark the
+        # position at market value to calculate account equity without double-counting.
+        market_value = candle.close * quantity if position is not None else ZERO
         equity_curve.append({
             "timestamp": candle.timestamp,
-            "equity": str(cash + unrealized),
+            "equity": str(cash + market_value),
         })
 
     if position is not None:
