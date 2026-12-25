@@ -111,6 +111,12 @@ export default function IndexChartWorkspace() {
       let from = range === "CUSTOM" ? customStart : rangeStart(range, interval, today);
       const to = range === "CUSTOM" ? customEnd : istDate(today);
       if (range === "1D") from = istDate(new Date(today.getTime() - 7 * 86400000));
+      if (interval === "1w" && (range === "1D" || range === "1W")) {
+        const monday = new Date(today); monday.setDate(monday.getDate() - ((monday.getDay() + 6) % 7)); from = istDate(monday);
+      }
+      if (interval === "1M" && ["1D", "1W"].includes(range)) {
+        const firstOfMonth = new Date(today.getFullYear(), today.getMonth(), 1); from = istDate(firstOfMonth);
+      }
       const params = new URLSearchParams({
         instrument_id: instrumentId, interval,
         start: toIsoIst(from), end: toIsoIst(to, true),
@@ -118,7 +124,7 @@ export default function IndexChartWorkspace() {
       const result = await getJson<CandleResponse>(`/api/v1/market-data/history?${params.toString()}`);
       if (requestId !== chartRequestRef.current) return;
       let next = result.candles;
-      if (range === "1D" && next.length) {
+      if (range === "1D" && interval !== "1w" && interval !== "1M" && next.length) {
         const lastDate = istDate(new Date(next[next.length - 1].timestamp));
         next = next.filter(c => istDate(new Date(c.timestamp)) === lastDate);
       }
