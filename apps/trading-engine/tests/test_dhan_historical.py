@@ -53,3 +53,22 @@ def test_aggregate_3m_ohlcv_uses_first_open_extremes_last_close_and_volume_sum()
 def test_aggregate_returns_original_rows_for_native_interval():
     row = {"timestamp": "2026-12-24T09:15:00+00:00", "close": "1"}
     assert aggregate_candles([row], interval="5m") == [row]
+
+
+def test_aggregate_30m_bars_anchor_to_nse_session_open():
+    from zoneinfo import ZoneInfo
+    ist = ZoneInfo("Asia/Kolkata")
+    base = datetime(2026, 12, 24, 9, 15, tzinfo=ist)
+    rows = [
+        {"instrument_id": "NSE:NIFTY:INDEX", "interval": "5m",
+         "timestamp": datetime.fromtimestamp(base.timestamp() + i * 300, timezone.utc).isoformat(),
+         "open": str(100 + i), "high": str(105 + i), "low": str(99 + i),
+         "close": str(104 + i), "volume": 5, "source": "BROKER"}
+        for i in range(7)
+    ]
+    result = aggregate_candles(rows, interval="30m")
+    assert len(result) == 2
+    assert datetime.fromisoformat(result[0]["timestamp"]).astimezone(ist).strftime("%H:%M") == "09:15"
+    assert datetime.fromisoformat(result[1]["timestamp"]).astimezone(ist).strftime("%H:%M") == "09:45"
+    assert result[0]["volume"] == 30
+    assert result[1]["volume"] == 5
