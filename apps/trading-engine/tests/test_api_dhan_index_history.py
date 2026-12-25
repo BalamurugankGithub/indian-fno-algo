@@ -27,6 +27,9 @@ def test_dhan_index_history_uses_verified_idx_mapping_and_real_api_payload(monke
             }}
 
     class FakeAsyncClient:
+        def __init__(self, **kwargs):
+            pass
+
         async def __aenter__(self):
             return self
 
