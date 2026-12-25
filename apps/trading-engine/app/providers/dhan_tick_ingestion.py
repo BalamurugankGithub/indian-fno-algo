@@ -30,7 +30,11 @@ class DhanTickIngestionService:
 
     def refresh_verified_mappings(self, instrument_ids: set[str] | None = None) -> int:
         """Atomically refresh both parser tokens and canonical-ID allowlist."""
-        mappings = self._repository.list_verified_mappings("DHAN", instrument_ids=instrument_ids)
+        mappings = (
+            self._repository.list_verified_mappings("DHAN")
+            if instrument_ids is None
+            else self._repository.list_verified_mappings("DHAN", instrument_ids=instrument_ids)
+        )
         with self._lock:
             self._pipeline.refresh_verified_instruments(mappings.values())
             self._instrument_mapping = mappings
