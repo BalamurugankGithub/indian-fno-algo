@@ -240,4 +240,8 @@ capital resets independently for each validation fold.
 
 The confluence walk-forward endpoint evaluates bounded parameter sets on rolling training windows and reports separate out-of-sample validation folds. Each fold starts with independent capital; validation windows do not overlap. This is a research diagnostic, not a guarantee of future performance. Configure brokerage, statutory charges and slippage using the applicable broker/exchange schedule; the cost model does not assume a universal fee schedule.
 
-Intraday derivative candle validation enforces weekday and full-bar 09:15–15:30 Asia/Kolkata boundaries; daily bars are exempt from clock checks. The NSE F&O 2026–2027 weekday holiday calendar is applied to paper candles, quote-driven paper fills and derivative backtests; BSE and other years are not covered, and special-session timings, liquidity, bid/ask spreads, market impact and expiry settlement are not inferred or simulated. All current strategy and backtesting endpoints remain research-only; paper/live broker order execution is not enabled by these changes.
+Intraday derivative candle validation enforces weekday and full-bar 09:15–15:30 Asia/Kolkata boundaries; daily bars are exempt from clock checks. The NSE F&O 2026–2027 weekday holiday calendar is applied to live tick aggregation, paper candles, quote-driven paper fills and derivative backtests; BSE and other years are not covered, and special-session timings, liquidity, bid/ask spreads, market impact and expiry settlement are not inferred or simulated. All current strategy and backtesting endpoints remain research-only; paper/live broker order execution is not enabled by these changes.
+
+## Release readiness
+
+See [the release-readiness checklist](docs/development/release-readiness.md) for the implemented milestone, external market-data dependencies, and the safety gates that must be completed before any live-trading work.
