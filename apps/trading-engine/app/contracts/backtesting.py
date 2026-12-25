@@ -96,8 +96,18 @@ class ConfluenceWalkForwardRequest(BaseModel):
         if self.step_bars is not None and self.step_bars < self.testing_bars:
             raise ValueError("step_bars must be at least testing_bars to avoid overlapping validation windows")
         max_slow = max(item.slow_period for item in self.parameter_sets)
-        if self.training_bars < max_slow + 1 or self.testing_bars < max_slow + 1:
-            raise ValueError("training_bars and testing_bars must each include slow_period + 1 warm-up candles")
+        minimum_window = max(
+            max_slow + 1,
+            self.strategy.rsi_period + 1,
+            self.strategy.atr_period,
+        )
+        if self.training_bars < minimum_window or self.testing_bars < minimum_window:
+            raise ValueError("training_bars and testing_bars must include all configured indicator warm-up candles")
+        if (
+            self.strategy.confirmation_candles is not None
+            and len(self.strategy.confirmation_candles) < max_slow + 1
+        ):
+            raise ValueError("confirmation candles must include slow_period + 1 warm-up bars for every parameter set")
         if len(self.strategy.candles) < self.training_bars + self.testing_bars:
             raise ValueError("candle series must contain at least one complete training and validation window")
         step = self.step_bars or self.testing_bars
