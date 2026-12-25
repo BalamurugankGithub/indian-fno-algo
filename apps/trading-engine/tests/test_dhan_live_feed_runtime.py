@@ -51,6 +51,7 @@ class FakeTickService:
     verified_mapping_count = 3
 
     def __init__(self):
+        self.counter = 0
         self.mapping = {
             "NSE:NIFTY:INDEX": (0, "999"),
             "NSE:NIFTY:OPT:CALL": (2, "56789"),
@@ -71,10 +72,11 @@ class FakeTickService:
 
     def ingest_packet(self, packet, *, observed_at):
         assert packet == b"valid-packet"
+        self.counter += 1
         return MarketTick(
             instrument_id="NSE:NIFTY:INDEX",
             timestamp=NOW,
-            last_price="25100.5",
+            last_price=str(25100.5 + self.counter),
             bid_price="25100.0",
             ask_price="25100.5",
             bid_quantity=120,
@@ -214,3 +216,31 @@ def test_live_feed_runner_does_not_count_initial_connection_as_reconnect():
     status = runner.status()
     assert status["connection_count"] == 1
     assert status["reconnect_count"] == 0
+
+
+def test_latest_verified_tick_is_cached_when_downstream_queue_is_full(monkeypatch):
+    FakeFeed.instances.clear()
+    monkeypatch.setattr(
+        "app.providers.dhan_live_feed.get_enabled_underlyings",
+        lambda: [SimpleNamespace(exchange="NSE", symbol="NIFTY")],
+    )
+    instrument_repository = Mock()
+    instrument_repository.get_active_instrument_ids.return_value = {"NSE:NIFTY:INDEX"}
+    runner = DhanMarketFeedRunner(
+        settings=ready_settings(),
+        instrument_repository=instrument_repository,
+        tick_service=FakeTickService(),
+        feed_factory=FakeFeed,
+        context_factory=lambda client_id, token: (client_id, token),
+        queue_size=1,
+    )
+    assert runner.start() is True
+    feed = FakeFeed.instances[-1]
+    feed.emit(b"valid-packet")
+    feed.emit(b"valid-packet")
+
+    latest = runner.latest_ticks()
+    assert latest[0]["last_price"] == "25102.5"
+    assert runner.status()["dropped_ticks"] == 1
+    assert runner.status()["accepted_ticks"] == 1
+    runner.stop()
