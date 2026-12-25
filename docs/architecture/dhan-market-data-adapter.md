@@ -74,5 +74,7 @@ The runtime is disabled by default and requires all of:
 The application reports feed readiness, connection state, subscription count,
 accepted/rejected packets and last error without exposing credentials. Shutdown
 closes the WebSocket and joins its worker thread. Live data has not been tested because the account holder's Data API subscription
-and credentials are not yet configured. The independent quote queue is only
-market-data groundwork; no live paper-fill worker consumes it yet.
+and credentials are not yet configured. An optional paper-only quote worker can consume the independent quote queue
+when `DHAN_PAPER_QUOTE_EXECUTION_AUTO_START=true`; it processes only accounts
+whose `live_quote_enabled` flag was explicitly enabled. The worker is off by
+default and exposes non-secret processing counters in provider status.
