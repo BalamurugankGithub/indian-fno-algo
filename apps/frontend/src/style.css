@@ -177,3 +177,22 @@ footer strong{color:#e7edf7}
 @media(max-width:1000px){.confluence-controls{grid-template-columns:repeat(2,minmax(0,1fr))}.confluence-actions{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:560px){.confluence-panel{padding:16px}.confluence-controls{grid-template-columns:1fr 1fr}.confluence-actions{grid-template-columns:1fr 1fr}.confluence-panel .signal-summary{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:400px){.confluence-controls,.confluence-actions{grid-template-columns:1fr}.confluence-controls .confluence-check{grid-column:auto}}
+
+
+/* Canonical option contract selection */
+.option-selector-panel{padding:24px;margin-top:4px}
+.option-selector-controls{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;align-items:end;margin:18px 0}
+.option-selector-controls label{display:flex;flex-direction:column;gap:7px;color:#9aabc2;font-size:.75rem;font-weight:650;min-width:0}
+.option-selector-controls input,.option-selector-controls select{width:100%;min-width:0;box-sizing:border-box;border:1px solid #344b68;background:#0b192b;color:#e7edf7;border-radius:8px;padding:10px;font:inherit;color-scheme:dark}
+.option-selector-controls button{height:40px}
+.option-selected-card{border:1px solid #395574;border-radius:12px;background:#0d1b2d;padding:18px;margin:18px 0}
+.option-selected-card h3{margin:8px 0 2px;font-size:1.25rem}
+.option-selected-card p{margin:8px 0 0}
+.option-selected-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-top:16px}
+.option-selected-grid>div{border:1px solid #263a55;border-radius:9px;padding:12px;min-width:0}
+.option-selected-grid .eyebrow{display:block;font-size:.6rem}
+.option-selected-grid strong{display:block;margin-top:7px;overflow-wrap:anywhere}
+.option-limitations{color:#9aabc2;font-size:.75rem;line-height:1.7;padding-left:20px}
+@media(max-width:900px){.option-selector-controls{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:560px){.option-selector-panel{padding:16px}.option-selector-controls,.option-selected-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:400px){.option-selector-controls,.option-selected-grid{grid-template-columns:1fr}}
