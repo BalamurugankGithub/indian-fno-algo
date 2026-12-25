@@ -1,7 +1,14 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import PaperReplayWorkflow from "./PaperReplayWorkflow";
 import StrategyPaperBridge from "./StrategyPaperBridge";
 
+type PaperAccountListItem = {
+  account_id: string;
+  starting_capital: string;
+  available_cash: string;
+  live_quote_enabled: boolean;
+  created_at: string;
+};
 type Account = {
   account_id: string;
   live_quote_enabled: boolean;
@@ -52,6 +59,9 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 
 export default function PaperTradingMonitor() {
   const [accountId, setAccountId] = useState("");
+  const [paperAccounts, setPaperAccounts] = useState<PaperAccountListItem[]>([]);
+  const [accountsLoading, setAccountsLoading] = useState(false);
+  const [accountsError, setAccountsError] = useState("");
   const [account, setAccount] = useState<Account | null>(null);
   const [positions, setPositions] = useState<Position[]>([]);
   const [orders, setOrders] = useState<PaperOrder[]>([]);
@@ -67,6 +77,23 @@ export default function PaperTradingMonitor() {
   const [creatingAccount, setCreatingAccount] = useState(false);
   const [createError, setCreateError] = useState("");
   const [createMessage, setCreateMessage] = useState("");
+
+  async function loadAccounts() {
+    setAccountsLoading(true);
+    setAccountsError("");
+    try {
+      const result = await request<{ count: number; accounts: PaperAccountListItem[] }>("/api/v1/paper/accounts");
+      setPaperAccounts(result.accounts);
+    } catch (err) {
+      setAccountsError(err instanceof Error ? err.message : "Unable to load paper accounts.");
+    } finally {
+      setAccountsLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    void loadAccounts();
+  }, []);
 
   async function createAccount() {
     const id = newAccountId.trim();
@@ -88,7 +115,7 @@ export default function PaperTradingMonitor() {
       setAccountId(id);
       setNewAccountId("");
       setCreateMessage(`Paper account "${id}" is ready with ${money(capital)} starting capital.`);
-      await loadAccount(id);
+      await Promise.all([loadAccount(id), loadAccounts()]);
     } catch (err) {
       setCreateError(err instanceof Error ? err.message : "Unable to create paper account.");
     } finally {
@@ -154,6 +181,19 @@ export default function PaperTradingMonitor() {
         <div><span className="eyebrow">SIMULATED ACCOUNT LEDGER</span><h2>Paper trading monitor</h2></div>
         <span className="muted tiny">Paper-only controls · no broker orders</span>
       </div>
+      <div className="paper-account-list-controls">
+        <label htmlFor="paper-account-picker">Saved paper accounts</label>
+        <select id="paper-account-picker" value={accountId} onChange={event => setAccountId(event.target.value)}>
+          <option value="">Choose a paper account</option>
+          {paperAccounts.map(item => <option key={item.account_id} value={item.account_id}>
+            {item.account_id} · {money(item.available_cash)} available
+          </option>)}
+        </select>
+        <button className="refresh-button secondary-action" onClick={() => void loadAccounts()} disabled={accountsLoading}>
+          {accountsLoading ? "Refreshing…" : "Refresh accounts"}
+        </button>
+      </div>
+      {accountsError && <div className="notice paper-error" role="alert">{accountsError}</div>}
       <div className="paper-account-controls">
         <label htmlFor="paper-account-id">Paper account ID</label>
         <input id="paper-account-id" value={accountId} onChange={event => setAccountId(event.target.value)} placeholder="Enter an existing paper account ID" onKeyDown={event => { if (event.key === "Enter") void loadAccount(); }} />
