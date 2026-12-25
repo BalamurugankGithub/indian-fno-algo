@@ -28,9 +28,12 @@ type WalkForwardResponse = {
   selection_objective: string;
   methodology: { parameter_set_count: number; training_bars: number; testing_bars: number; step_bars: number; selection: string };
   out_of_sample_summary: {
-    net_pnl: string; trade_count: number; win_rate: string;
-    profit_factor: string | null; max_fold_drawdown: string;
-    total_costs: string; gross_pnl: string;
+    net_pnl: string; trade_count: number; win_count: number; loss_count: number;
+    breakeven_count: number; win_rate: string; average_win: string | null;
+    average_loss: string | null; profit_factor: string | null;
+    profitable_fold_count: number; profitable_fold_rate: string;
+    best_fold_net_pnl: string; worst_fold_net_pnl: string;
+    max_fold_drawdown: string; total_costs: string; gross_pnl: string;
     capital_per_fold: string; capital_resets_each_fold: boolean;
   };
   folds: Array<{
@@ -333,6 +336,9 @@ export default function ConfluenceStrategyWorkbench() {
           <div><span className="eyebrow">VALIDATION TRADES</span><strong>{display(walkForward.out_of_sample_summary.trade_count)}</strong></div>
           <div><span className="eyebrow">WIN RATE</span><strong>{display(Number(walkForward.out_of_sample_summary.win_rate) * 100)}%</strong></div>
           <div><span className="eyebrow">PROFIT FACTOR</span><strong>{display(walkForward.out_of_sample_summary.profit_factor)}</strong></div>
+          <div><span className="eyebrow">PROFITABLE FOLDS</span><strong>{walkForward.out_of_sample_summary.profitable_fold_count}/{walkForward.fold_count} ({display(Number(walkForward.out_of_sample_summary.profitable_fold_rate) * 100)}%)</strong></div>
+          <div><span className="eyebrow">AVERAGE WIN</span><strong>₹{display(walkForward.out_of_sample_summary.average_win)}</strong></div>
+          <div><span className="eyebrow">AVERAGE LOSS</span><strong>₹{display(walkForward.out_of_sample_summary.average_loss)}</strong></div>
           <div><span className="eyebrow">MAX FOLD DRAWDOWN</span><strong>{display(Number(walkForward.out_of_sample_summary.max_fold_drawdown) * 100)}%</strong></div>
         </div>
         <div className="table-scroll"><table className="data-table">
