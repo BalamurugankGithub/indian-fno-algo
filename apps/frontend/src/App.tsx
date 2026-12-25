@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import MarketDataExplorer from "./MarketDataExplorer";
 import PaperTradingMonitor from "./PaperTradingMonitor";
 import StrategySignalWorkbench from "./StrategySignalWorkbench";
+import ConfluenceStrategyWorkbench from "./ConfluenceStrategyWorkbench";
 
 type Health = { status: string; service: string; mode?: string };
 type Provider = {
@@ -136,6 +137,7 @@ export default function App() {
 
       <section className="roadmap-heading"><MarketDataExplorer /></section>
       <section className="roadmap-heading"><StrategySignalWorkbench /></section>
+      <section className="roadmap-heading"><ConfluenceStrategyWorkbench /></section>
       <section className="roadmap-heading"><PaperTradingMonitor /></section>
 
       <footer><strong>Safety boundary</strong><span>Research and simulation only. Live broker order execution remains disabled.</span></footer>
