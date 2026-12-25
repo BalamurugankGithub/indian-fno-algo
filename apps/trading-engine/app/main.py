@@ -231,6 +231,33 @@ async def import_contract_master(request: Request) -> dict:
     return {"status": "IMPORTED", "accepted_rows": report.accepted_rows, "upserted_contracts": count}
 
 
+@app.post("/api/v1/contracts/maintenance/deactivate-expired")
+def deactivate_expired_contracts(request: Request) -> dict:
+    """Deactivate expired NIFTY/BANKNIFTY derivatives without deleting history.
+
+    This maintenance action is deny-by-default and uses the India-local date.
+    It does not cancel positions or submit orders; paper/live position handling
+    remains a separate risk-management workflow.
+    """
+    expected_token = os.getenv("CONTRACT_LIFECYCLE_TOKEN", "")
+    supplied_token = request.headers.get("x-lifecycle-token", "")
+    if not expected_token:
+        raise HTTPException(status_code=503, detail="Contract lifecycle maintenance is not configured")
+    if not supplied_token or not hmac.compare_digest(expected_token, supplied_token):
+        raise HTTPException(status_code=403, detail="Contract lifecycle authentication failed")
+    as_of_date = datetime.now(ZoneInfo("Asia/Kolkata")).date()
+    try:
+        result = PostgresCandleRepository().deactivate_expired_contracts(
+            as_of_date=as_of_date,
+            enabled_underlyings={item.symbol for item in get_enabled_underlyings()},
+        )
+        return {"status": "COMPLETED", **result, "historical_data_retained": True}
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except psycopg.Error as exc:
+        raise HTTPException(status_code=503, detail="Contract lifecycle maintenance failed; transaction rolled back") from exc
+
+
 @app.post("/api/v1/provider-instrument-masters/import")
 async def stage_provider_instrument_master(request: Request) -> dict:
     """Stage a fully validated provider master as unverified review evidence.
