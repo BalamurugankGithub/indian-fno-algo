@@ -49,6 +49,8 @@ from app.ingestion.nse_fo_contract_master import (
     decompress_nse_contract_master, parse_nse_fo_contract_master,
 )
 from app.storage.nse_fo_contract_master import NseFoContractMasterRepository
+from app.ingestion.nse_fo_bhavcopy import parse_nse_bhavcopy_zip, BhavCopyError
+from app.storage.nse_fo_bhavcopy import NseBhavCopyRepository
 from app.ingestion.provider_instrument_master import parse_provider_instrument_master
 from app.storage.provider_instrument_master import ProviderInstrumentMasterRepository
 from app.ingestion.dhan_instrument_master import fetch_dhan_instrument_master, DhanInstrumentMasterError, DHAN_COMPACT_MASTER_URL
@@ -363,6 +365,43 @@ async def stage_nse_fo_contract_master(request: Request) -> dict:
         "canonical_contracts_created": 0,
         "provider_mappings_created": 0,
         "tick_size_verified": False,
+    }
+
+
+
+@app.post("/api/v1/nse/fo-bhavcopies/import")
+async def import_nse_fo_bhavcopy(request: Request) -> dict:
+    """Import one official NSE EOD BhavCopy ZIP as auditable raw daily data."""
+    content_type = request.headers.get("content-type", "").split(";", 1)[0].strip().lower()
+    if content_type not in {"application/zip", "application/x-zip-compressed", "application/octet-stream"}:
+        raise HTTPException(status_code=415, detail="Send the original ZIP file with Content-Type: application/zip")
+    payload = await request.body()
+    try:
+        report = parse_nse_bhavcopy_zip(payload)
+    except BhavCopyError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    imported_by = request.headers.get("x-imported-by", "").strip()
+    if not imported_by:
+        raise HTTPException(status_code=400, detail="X-Imported-By header is required")
+    source_name = request.headers.get("x-source-file-name", "NSE_FO_BhavCopy.zip")[:255]
+    try:
+        result = await run_in_threadpool(
+            NseBhavCopyRepository().save_import,
+            source_file_name=source_name, imported_by=imported_by[:100], report=report,
+        )
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except psycopg.Error as exc:
+        raise HTTPException(status_code=503, detail="NSE BhavCopy import failed; transaction rolled back") from exc
+    return {
+        "status": "DUPLICATE_SOURCE" if result["duplicate_source"] else "IMPORTED",
+        "import_id": str(result["import_id"]),
+        "trading_date": result["trading_date"].isoformat(),
+        "total_rows": result["total_rows"],
+        "inserted_rows": result["inserted_rows"],
+        "duplicate_source": result["duplicate_source"],
+        "same_day_contract_master_found": result.get("same_day_contract_master_found", False),
+        "data_semantics": "RAW_EOD_ONLY; no intraday candles, canonical instruments, provider mappings, or orders created",
     }
 
 
