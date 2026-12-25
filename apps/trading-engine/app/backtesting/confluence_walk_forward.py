@@ -148,6 +148,18 @@ def run_confluence_walk_forward(request: ConfluenceWalkForwardRequest) -> dict:
         winning_pnl / total_losses
         if total_losses else (None if winning_pnl == ZERO else Decimal("Infinity"))
     )
+    losing_trades = [
+        Decimal(trade["net_pnl"]) for trade in out_of_sample_trades
+        if Decimal(trade["net_pnl"]) < ZERO
+    ]
+    breakeven_trade_count = sum(
+        1 for trade in out_of_sample_trades
+        if Decimal(trade["net_pnl"]) == ZERO
+    )
+    average_win = winning_pnl / Decimal(total_wins) if total_wins else None
+    average_loss = sum(losing_trades, ZERO) / Decimal(len(losing_trades)) if losing_trades else None
+    fold_pnls = [Decimal(fold["validation_metrics"]["net_pnl"]) for fold in folds]
+    profitable_fold_count = sum(1 for pnl in fold_pnls if pnl > ZERO)
     return {
         "schema_version": 1,
         "instrument_id": request.strategy.instrument_id,
@@ -159,8 +171,17 @@ def run_confluence_walk_forward(request: ConfluenceWalkForwardRequest) -> dict:
             "gross_pnl": str(total_gross_pnl),
             "total_costs": str(total_costs),
             "trade_count": total_trade_count,
+            "win_count": total_wins,
+            "loss_count": len(losing_trades),
+            "breakeven_count": breakeven_trade_count,
             "win_rate": str(Decimal(total_wins) / Decimal(total_trade_count)) if total_trade_count else "0",
+            "average_win": str(average_win) if average_win is not None else None,
+            "average_loss": str(average_loss) if average_loss is not None else None,
             "profit_factor": str(profit_factor) if profit_factor is not None else None,
+            "profitable_fold_count": profitable_fold_count,
+            "profitable_fold_rate": str(Decimal(profitable_fold_count) / Decimal(len(fold_pnls))) if fold_pnls else "0",
+            "best_fold_net_pnl": str(max(fold_pnls)) if fold_pnls else "0",
+            "worst_fold_net_pnl": str(min(fold_pnls)) if fold_pnls else "0",
             "max_fold_drawdown": str(max(fold_drawdowns)) if fold_drawdowns else "0",
             "capital_per_fold": str(request.starting_capital),
             "capital_resets_each_fold": True,
