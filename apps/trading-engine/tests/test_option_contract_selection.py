@@ -18,7 +18,18 @@ def contract(expiry, strike):
 
 def make_repository(monkeypatch, contracts):
     repository = PostgresCandleRepository("postgresql://unused")
-    monkeypatch.setattr(repository, "list_contracts", lambda **kwargs: contracts)
+
+    def list_contracts(**kwargs):
+        rows = contracts
+        if kwargs.get("expiry"):
+            rows = [row for row in rows if row["expiry_date"].isoformat() == kwargs["expiry"]]
+        if kwargs.get("underlying"):
+            rows = [row for row in rows if row["underlying_symbol"] == kwargs["underlying"]]
+        if kwargs.get("option_type"):
+            rows = [row for row in rows if row["option_type"] == kwargs["option_type"]]
+        return rows
+
+    monkeypatch.setattr(repository, "list_contracts", list_contracts)
     return repository
 
 
