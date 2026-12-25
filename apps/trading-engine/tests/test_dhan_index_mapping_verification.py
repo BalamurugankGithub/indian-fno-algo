@@ -15,8 +15,9 @@ class FakeCursor:
 
 
 class FakeConnection:
-    def __init__(self, staged_symbol="NIFTY 50"):
+    def __init__(self, staged_symbol="NIFTY 50", staged_underlying="NIFTY"):
         self.staged_symbol = staged_symbol
+        self.staged_underlying = staged_underlying
         self.statements = []
 
     def __enter__(self):
@@ -45,7 +46,7 @@ class FakeConnection:
                 "exchange_segment": "IDX_I",
                 "provider_security_id": "13",
                 "trading_symbol": self.staged_symbol,
-                "underlying_symbol": "NIFTY",
+                "underlying_symbol": self.staged_underlying,
             })
         if "FROM instruments" in query:
             return FakeCursor({
@@ -87,7 +88,7 @@ def test_verify_index_mapping_requires_official_index_row_and_audits(monkeypatch
 
 
 def test_verify_index_mapping_rejects_a_symbol_mismatch_before_writing(monkeypatch):
-    connection = FakeConnection(staged_symbol="SENSEX")
+    connection = FakeConnection(staged_symbol="SENSEX", staged_underlying="SENSEX")
     monkeypatch.setattr("app.storage.provider_instrument_master.psycopg.connect", lambda *args, **kwargs: connection)
     with pytest.raises(ValueError, match="does not identify canonical index"):
         ProviderInstrumentMasterRepository("postgresql://unused").verify_index_mappings(
