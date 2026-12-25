@@ -933,6 +933,12 @@ class PaperTradingRepository:
                     if decision.status != "FILLED":
                         waiting.append({"position_id": str(position["position_id"]), "reason": decision.reason})
                         continue
+                    if reason == "TAKE_PROFIT" and decision.fill_price < position["target_price"]:
+                        waiting.append({
+                            "position_id": str(position["position_id"]),
+                            "reason": "TARGET_NOT_EXECUTABLE_AFTER_SLIPPAGE",
+                        })
+                        continue
                     synthetic_order_id = str(uuid4())
                     connection.execute(
                         """
