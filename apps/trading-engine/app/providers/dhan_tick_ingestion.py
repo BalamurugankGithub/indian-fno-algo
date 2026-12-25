@@ -40,7 +40,7 @@ class DhanTickIngestionService:
             self._instrument_mapping = mappings
         return len(mappings)
 
-    def subscription_instruments(self, *, request_code: int = 17) -> list[tuple[int, str, int]]:
+    def subscription_instruments(self, *, request_code: int = 21) -> list[tuple[int, str, int]]:
         """Return verified provider subscription tuples only."""
         if request_code not in {15, 17, 21}:
             raise ValueError("Unsupported Dhan v2 subscription request code")
