@@ -35,7 +35,7 @@ def generate_confluence_signals(request: ConfluenceStrategyRequest) -> dict:
 
         ready = all(value is not None for value in (
             current_fast, current_slow, current_rsi, current_atr
-        )) and (current_vwap is not None or not request.require_vwap_confirmation)
+        )) and current_atr > 0 and (current_vwap is not None or not request.require_vwap_confirmation)
 
         if ready:
             bullish_trend = current_fast > current_slow
@@ -47,13 +47,17 @@ def generate_confluence_signals(request: ConfluenceStrategyRequest) -> dict:
 
             if not in_position:
                 if bullish_trend and momentum_confirmed and vwap_confirmed:
-                    action = "ENTER_LONG"
-                    reason = "EMA_RSI_VWAP_CONFLUENCE" if request.require_vwap_confirmation else "EMA_RSI_CONFLUENCE"
-                    stop_loss = candle.close - current_atr * request.stop_atr_multiple
-                    target = candle.close + current_atr * request.target_atr_multiple
-                    reference_stop_loss = stop_loss
-                    reference_target = target
-                    in_position = True
+                    proposed_stop = candle.close - current_atr * request.stop_atr_multiple
+                    if proposed_stop <= 0:
+                        reason = "ATR_STOP_LEVEL_NON_POSITIVE"
+                    else:
+                        action = "ENTER_LONG"
+                        reason = "EMA_RSI_VWAP_CONFLUENCE" if request.require_vwap_confirmation else "EMA_RSI_CONFLUENCE"
+                        stop_loss = proposed_stop
+                        target = candle.close + current_atr * request.target_atr_multiple
+                        reference_stop_loss = stop_loss
+                        reference_target = target
+                        in_position = True
                 elif not bullish_trend:
                     reason = "EMA_TREND_NOT_BULLISH"
                 elif not momentum_confirmed:
