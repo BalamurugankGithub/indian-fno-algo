@@ -187,3 +187,17 @@ Quantity is derived from the canonical instrument registry
 (`lots × lot_size`); the request cannot override lot size. Historical candles
 must not extend beyond the registered expiry date. No expiry settlement is
 simulated.
+
+
+## Deterministic option contract selection
+
+`POST /api/v1/contracts/select-option` selects an active canonical NIFTY or
+BANKNIFTY option using caller-supplied spot price, CE/PE side, optional exact
+expiry, ATM/ITM/OTM moneyness, and a maximum strike-distance percentage. When
+expiry is omitted, the selector chooses the nearest expiry that has an eligible
+strike, then the closest eligible strike. The selected contract's lot size and
+other metadata come from the canonical registry.
+
+This is a deterministic contract filter, not a liquidity- or Greeks-based
+recommendation. It does not fetch live spot prices; the response explicitly
+states those limitations.
