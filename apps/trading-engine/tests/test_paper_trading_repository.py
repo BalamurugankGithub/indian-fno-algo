@@ -5,7 +5,7 @@ from decimal import Decimal
 import psycopg
 import pytest
 
-from app.contracts.market_data import Candle
+from app.contracts.market_data import Candle, CandleInterval
 from app.contracts.market_tick import MarketTick
 from app.contracts.paper_trading import PaperAccountCreate, PaperEntryOrderRequest, PaperExitOrderRequest, PaperRiskPreviewRequest
 from app.contracts.strategy_signals import StrategySignalRequest
@@ -831,3 +831,42 @@ def test_quote_execution_opt_in_changes_are_audited(repository):
     assert len(rows) == 2
     assert sorted(row[0] for row in rows) == [False, True]
     assert repository.account_summary(ACCOUNT_ID)["live_quote_enabled"] is False
+
+
+def test_paper_candle_processing_rejects_weekend_intraday_candles(repository):
+    weekend = candle(0).model_copy(update={
+        "timestamp": datetime(2027, 1, 3, 3, 45, tzinfo=timezone.utc),
+    })
+    with pytest.raises(ValueError, match="weekends are not trading days"):
+        repository.process_candle(ACCOUNT_ID, weekend, get_enabled_underlyings())
+
+
+@pytest.mark.parametrize(
+    "timestamp",
+    [
+        datetime(2027, 1, 4, 3, 40, tzinfo=timezone.utc),  # 09:10 IST, before open
+        datetime(2027, 1, 4, 10, 0, tzinfo=timezone.utc),  # 15:30 IST, session end
+    ],
+)
+def test_paper_candle_processing_rejects_intraday_candles_outside_session(repository, timestamp):
+    invalid = candle(0).model_copy(update={"timestamp": timestamp})
+    with pytest.raises(ValueError, match="outside the regular trading session"):
+        repository.process_candle(ACCOUNT_ID, invalid, get_enabled_underlyings())
+
+
+def test_daily_paper_candle_is_not_rejected_by_intraday_clock_guard(repository):
+    daily = candle(0).model_copy(update={
+        "interval": CandleInterval.ONE_DAY,
+        "timestamp": datetime(2027, 1, 4, 0, 0, tzinfo=timezone.utc),
+    })
+    result = repository.process_candle(ACCOUNT_ID, daily, get_enabled_underlyings())
+    assert result["filled_order_ids"] == []
+
+
+def test_daily_paper_candle_still_rejects_weekends(repository):
+    daily_weekend = candle(0).model_copy(update={
+        "interval": CandleInterval.ONE_DAY,
+        "timestamp": datetime(2027, 1, 3, 0, 0, tzinfo=timezone.utc),
+    })
+    with pytest.raises(ValueError, match="weekends are not trading days"):
+        repository.process_candle(ACCOUNT_ID, daily_weekend, get_enabled_underlyings())
