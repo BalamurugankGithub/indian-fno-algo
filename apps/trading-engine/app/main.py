@@ -883,7 +883,7 @@ def verify_provider_index_mappings(
     if not reviewed_by or len(reviewed_by) > 120:
         raise HTTPException(status_code=422, detail="X-Reviewed-By header is required (max 120 characters)")
     try:
-        return ProviderInstrumentMasterRepository().verify_index_mappings(
+        result = ProviderInstrumentMasterRepository().verify_index_mappings(
             import_id=parsed_id,
             selections=[item.model_dump() for item in review.selections],
             reviewed_by=reviewed_by,
@@ -899,6 +899,37 @@ def verify_provider_index_mappings(
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except psycopg.Error as exc:
         raise HTTPException(status_code=409, detail="Index mapping verification failed; no mappings were activated") from exc
+
+    # The explicit operator approval is also the point at which the feed may
+    # safely retry startup against the newly verified index mappings.
+    runner = getattr(app.state, "dhan_feed_runner", None)
+    if runner is None:
+        result["feed_status"] = "AUTO_START_DISABLED_OR_NOT_CONFIGURED"
+        return result
+    try:
+        current_status = runner.status().get("status", "UNKNOWN")
+        if current_status not in {"CONNECTED", "CONNECTING"}:
+            feed_started = runner.start()
+            result["feed_start_requested"] = bool(feed_started)
+            if feed_started and getattr(app.state, "dhan_candle_worker", None) is None:
+                candle_worker = DhanCandleIngestionWorker(runner)
+                candle_worker.start()
+                app.state.dhan_candle_worker = candle_worker
+            quote_auto_start = os.getenv(
+                "DHAN_PAPER_QUOTE_EXECUTION_AUTO_START", "false"
+            ).strip().lower() in {"1", "true", "yes", "on"}
+            if feed_started and quote_auto_start and getattr(app.state, "dhan_paper_quote_worker", None) is None:
+                try:
+                    quote_worker = DhanPaperQuoteWorker(runner)
+                    quote_worker.start()
+                    app.state.dhan_paper_quote_worker = quote_worker
+                except Exception as exc:
+                    app.state.dhan_paper_quote_worker_start_error = type(exc).__name__
+        result["feed_status"] = runner.status().get("status", "UNKNOWN")
+    except Exception as exc:
+        result["feed_start_error"] = type(exc).__name__
+        result["feed_status"] = runner.status().get("status", "STARTUP_ERROR")
+    return result
 
 
 @app.post("/api/v1/provider-instrument-masters/mappings/revoke")
