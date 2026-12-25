@@ -1,3 +1,4 @@
+import hashlib
 import io
 
 import pytest
@@ -40,9 +41,10 @@ def test_dhan_download_normalizes_official_rows_and_keeps_source(monkeypatch):
         return FakeResponse(VALID.encode())
 
     monkeypatch.setattr(dhan, "urlopen", fake_urlopen)
-    normalized, source = dhan.fetch_dhan_instrument_master()
+    normalized, source, digest = dhan.fetch_dhan_instrument_master()
 
     assert source == dhan.DHAN_COMPACT_MASTER_URL
+    assert digest == hashlib.sha256(VALID.encode()).hexdigest()
     assert seen["url"] == dhan.DHAN_COMPACT_MASTER_URL
     assert "NSE_FNO,12345,NIFTY27JAN27000CE" in normalized
     assert "IDX_I,13,NIFTY" in normalized
