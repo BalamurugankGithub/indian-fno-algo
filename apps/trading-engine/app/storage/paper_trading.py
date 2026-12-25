@@ -18,7 +18,7 @@ from app.contracts.paper_trading import (
 from app.contracts.risk import PositionSizingRequest, TradeDirection
 from app.backtesting.engine import _fill_price, _order_costs
 from app.risk.position_sizing import calculate_position_size
-from app.market_session import validate_derivative_candle_session
+from app.market_session import get_exchange_holiday, validate_derivative_candle_session
 from app.universe import UnderlyingConfig
 
 ZERO = Decimal("0")
@@ -798,6 +798,15 @@ class PaperTradingRepository:
                     raise ValueError("Paper trading currently supports long option contracts only")
                 if contract.underlying_symbol not in enabled:
                     raise ValueError("Contract underlying is not enabled")
+                holiday = get_exchange_holiday(contract.exchange, local_received_at.date())
+                if holiday is not None:
+                    holiday_name, is_special_session = holiday
+                    reason = (
+                        "Muhurat special session is not supported"
+                        if is_special_session
+                        else f"NSE F&O market is closed ({holiday_name})"
+                    )
+                    raise ValueError(f"Quote is outside the regular NSE trading session: {reason}")
 
                 connection.execute(
                     """
