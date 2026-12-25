@@ -99,7 +99,8 @@ class TickCandleAggregator:
         local = tick.timestamp.astimezone(INDIA)
         bucket = self._bucket(local)
         if bucket is None:
-            self.out_of_session_ticks += 1
+            if not SESSION_OPEN <= local.time() < SESSION_CLOSE:
+                self.out_of_session_ticks += 1
             return []
         bucket_start, bucket_end = bucket
         current = self._current.get(tick.instrument_id)
