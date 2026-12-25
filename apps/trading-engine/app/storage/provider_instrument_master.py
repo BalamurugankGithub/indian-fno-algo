@@ -1,4 +1,5 @@
 """Transactional persistence for unverified provider instrument-master imports."""
+import json
 import os
 from typing import Any
 from uuid import UUID
@@ -64,7 +65,7 @@ class ProviderInstrumentMasterRepository:
                         record.underlying_symbol, record.expiry_date,
                         record.strike_price, record.option_type, record.lot_size,
                         record.tick_size,
-                        __import__("json").dumps(record.raw_record, sort_keys=True),
+                        json.dumps(record.raw_record, sort_keys=True),
                     ),
                 )
         return dict(imported)
