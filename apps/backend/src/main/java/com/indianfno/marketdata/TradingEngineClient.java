@@ -78,6 +78,13 @@ public class TradingEngineClient {
                 .body(requestJson));
     }
 
+    public ResponseEntity<String> generateConfluenceStrategySignals(String requestJson) {
+        return execute(client.post()
+                .uri("/api/v1/strategies/confluence/signals")
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(requestJson));
+    }
+
     public ResponseEntity<String> calculateIndicators(String requestJson) {
         return execute(client.post()
                 .uri("/api/v1/indicators/calculate")
