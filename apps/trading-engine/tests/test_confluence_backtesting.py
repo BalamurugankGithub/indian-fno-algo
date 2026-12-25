@@ -66,7 +66,7 @@ def test_confluence_backtest_fills_only_at_next_candle_open_and_applies_costs():
     assert trade["exit_signal_timestamp"] == candles[10].timestamp
     assert trade["exit_timestamp"] == candles[11].timestamp
     assert trade["exit_reason"] == "ATR_TRAILING_STOP_CLOSE"
-    assert Decimal(trade["entry_price"]) > candles[5].open
+    assert Decimal(trade["entry_price"]) > candles[4].open
     assert Decimal(trade["exit_price"]) < candles[11].open
     assert Decimal(trade["total_costs"]) > 0
     assert Decimal(result["summary"]["ending_equity"]) == (
