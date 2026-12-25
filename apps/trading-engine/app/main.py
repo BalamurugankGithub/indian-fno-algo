@@ -851,6 +851,18 @@ def replay_market_data_into_paper_account(request: PaperMarketDataReplayRequest)
         raise HTTPException(status_code=503, detail="Market-data replay failed; the current candle transaction was rolled back") from exc
 
 
+@app.get("/api/v1/paper/accounts")
+def list_paper_accounts() -> dict:
+    """List isolated paper accounts; this endpoint never exposes broker accounts."""
+    try:
+        rows = PaperTradingRepository().list_accounts()
+        return {"count": len(rows), "accounts": rows}
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except psycopg.Error as exc:
+        raise HTTPException(status_code=503, detail="Paper account list query failed") from exc
+
+
 @app.get("/api/v1/paper/accounts/{account_id}")
 def get_paper_account(account_id: str) -> dict:
     try:
