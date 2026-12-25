@@ -60,6 +60,9 @@ def test_tick_quality_gate_rejects_stale_receipt_and_future_source_time():
         gate.accept(stale_receipt, observed_at=NOW)
     with pytest.raises(ValueError, match="future"):
         gate.accept(tick(seconds=2), observed_at=NOW)
+    future_receipt = tick().model_copy(update={"received_at": NOW + timedelta(seconds=2)})
+    with pytest.raises(ValueError, match="receipt timestamp is too far in the future"):
+        gate.accept(future_receipt, observed_at=NOW)
     accepted = gate.accept(tick(), observed_at=NOW)
     assert accepted.timestamp == tick().timestamp
     assert accepted.received_at == NOW
