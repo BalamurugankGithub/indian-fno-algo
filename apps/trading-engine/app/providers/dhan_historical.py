@@ -104,6 +104,6 @@ def aggregate_candles(candles: list[dict[str, Any]], *, interval: str) -> list[d
 # instrument intraday history, while the SDK docstring still mentions five
 # trading days. Requests are deliberately bounded to avoid oversized payloads.
 INTRADAY_HISTORY_YEARS = 5
-INTRADAY_REQUEST_WINDOW_DAYS = 7
+INTRADAY_REQUEST_WINDOW_DAYS = 90
 DAILY_REQUEST_WINDOW_DAYS = 365
 NIFTY_HISTORY_START = date(1990, 7, 3)
