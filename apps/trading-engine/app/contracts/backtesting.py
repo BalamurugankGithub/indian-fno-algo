@@ -100,4 +100,13 @@ class ConfluenceWalkForwardRequest(BaseModel):
             raise ValueError("training_bars and testing_bars must each include slow_period + 1 warm-up candles")
         if len(self.strategy.candles) < self.training_bars + self.testing_bars:
             raise ValueError("candle series must contain at least one complete training and validation window")
+        step = self.step_bars or self.testing_bars
+        fold_count = 1 + (
+            len(self.strategy.candles) - self.training_bars - self.testing_bars
+        ) // step
+        estimated_work = fold_count * (
+            len(self.parameter_sets) * self.training_bars + self.testing_bars
+        )
+        if fold_count > 100 or estimated_work > 5_000_000:
+            raise ValueError("walk-forward request exceeds the bounded evaluation work budget")
         return self
