@@ -50,8 +50,8 @@ class ConfluenceStrategyRequest(BaseModel):
             raise ValueError("fast_period must be lower than slow_period")
         if self.entry_rsi_min >= self.entry_rsi_max:
             raise ValueError("entry_rsi_min must be lower than entry_rsi_max")
-        if self.exit_rsi_below >= self.entry_rsi_max:
-            raise ValueError("exit_rsi_below must be lower than entry_rsi_max")
+        if self.exit_rsi_below >= self.entry_rsi_min:
+            raise ValueError("exit_rsi_below must be lower than entry_rsi_min")
         minimum = max(self.slow_period + 1, self.rsi_period + 1, self.atr_period)
         if len(self.candles) < minimum:
             raise ValueError(f"provide at least {minimum} candles for configured indicator warm-up")
