@@ -107,13 +107,14 @@ class DhanMarketFeedRunner:
             on_close=self._on_close,
             on_error=self._on_error,
         )
-        thread = feed.start()
         with self._lock:
             self._feed = feed
-            self._thread = thread
             self._subscribed_count = len(instruments)
             self._status = "CONNECTING"
             self._last_error = None
+        thread = feed.start()
+        with self._lock:
+            self._thread = thread
         return True
 
     def _on_connect(self, _feed) -> None:
