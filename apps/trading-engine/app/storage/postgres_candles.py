@@ -222,7 +222,7 @@ class PostgresCandleRepository:
             raise ValueError("moneyness must be ATM, ITM, or OTM")
         if option_type not in {"CE", "PE"}:
             raise ValueError("option_type must be CE or PE")
-        if spot_price <= ZERO or max_distance_pct <= ZERO:
+        if spot_price <= Decimal('0') or max_distance_pct <= Decimal('0'):
             raise ValueError("spot_price and max_distance_pct must be positive")
 
         contracts = self.list_contracts(
