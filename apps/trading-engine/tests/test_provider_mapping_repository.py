@@ -142,3 +142,15 @@ def test_expired_canonical_instrument_cannot_resolve_verified_mapping(repository
 
     assert repository.resolve_instrument_id("DHAN", "NSE_FNO", "expired-token") is None
     assert repository.list_verified_mappings("DHAN") == {}
+
+
+def test_list_verified_mappings_can_be_scoped_to_active_canonical_instruments(repository):
+    _insert_verified_mapping("DHAN", "67890", instrument_id=INSTRUMENT_ID)
+    _insert_verified_mapping("DHAN", "67892", instrument_id=SECOND_INSTRUMENT_ID)
+
+    assert repository.list_verified_mappings(
+        "DHAN", instrument_ids={SECOND_INSTRUMENT_ID}
+    ) == {
+        (2, 67892): SECOND_INSTRUMENT_ID,
+    }
+    assert repository.list_verified_mappings("DHAN", instrument_ids=set()) == {}
