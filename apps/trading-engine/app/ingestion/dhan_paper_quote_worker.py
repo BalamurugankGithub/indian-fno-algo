@@ -56,6 +56,7 @@ class DhanPaperQuoteWorker:
         with self._lock:
             self._seen_quotes += 1
             self._last_quote_received_at = tick.received_at
+            self._last_error = None
 
         try:
             account_ids = self.paper_repository.list_quote_enabled_account_ids()
@@ -95,7 +96,6 @@ class DhanPaperQuoteWorker:
                 self._filled_orders += len(result.get("automatic_exit_order_ids", []))
                 self._waiting_orders += len(result.get("waiting_orders", []))
                 self._rejected_orders += len(result.get("rejected_orders", []))
-                self._last_error = None
 
     def _run(self) -> None:
         try:
