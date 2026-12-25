@@ -54,6 +54,8 @@ class TickQualityGate:
         # future-skew checks.
         if received_at < now - self.max_age:
             raise ValueError("Market tick receipt is stale")
+        if received_at > now + self.max_future_skew:
+            raise ValueError("Market tick receipt timestamp is too far in the future")
         if timestamp > now + self.max_future_skew:
             raise ValueError("Market tick timestamp is too far in the future")
 
