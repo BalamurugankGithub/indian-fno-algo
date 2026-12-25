@@ -1,5 +1,6 @@
 """Lot-sized derivative wrapper for the confluence strategy backtest."""
 from app.backtesting.confluence import run_confluence_backtest
+from app.contracts.backtesting import ConfluenceBacktestRequest
 from app.contracts.derivative_backtesting import ConfluenceDerivativeBacktestRequest
 from app.contracts.market_data import Instrument, InstrumentType
 from app.market_session import INDIA, validate_derivative_candle_session
