@@ -39,6 +39,6 @@ Implemented foundations:
 
 ## Current decision
 
-<badge>Research and paper trading only</badge>
+**Research and paper trading only**
 
 Continue improving the data pipeline, backtesting realism and paper-trading controls. Do not treat passing CI or successful container startup as evidence that a strategy is profitable or that live trading is safe.
