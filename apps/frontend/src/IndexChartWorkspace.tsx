@@ -23,7 +23,7 @@ async function getJson<T>(url: string): Promise<T> {
     let detail = body || `HTTP ${response.status}`;
     try {
       const parsed = JSON.parse(body);
-      detail = typeof parsed.detail === "string" ? parsed.detail : JSON.stringify(parsed.detail ?? parsed);
+      detail = typeof parsed.detail === "string" ? parsed.detail : (parsed.detail?.message ? parsed.detail.message + (parsed.detail.available_from ? " Available from " + parsed.detail.available_from + " to " + parsed.detail.available_to + "." : "") : JSON.stringify(parsed.detail ?? parsed));
     } catch { /* retain response text */ }
     throw new Error(detail);
   }
@@ -125,7 +125,8 @@ export default function IndexChartWorkspace() {
       layout: { background: { type: ColorType.Solid, color: isLight ? "#ffffff" : "#0b1421" }, textColor: isLight ? "#344054" : "#9aabc2", fontFamily: "Inter, system-ui, sans-serif" },
       grid: { vertLines: { color: isLight ? "#edf0f4" : "#1d2a3a" }, horzLines: { color: isLight ? "#edf0f4" : "#1d2a3a" } },
       rightPriceScale: { borderColor: isLight ? "#d9e0e8" : "#2b3a4d", scaleMargins: { top: 0.12, bottom: 0.12 } },
-      timeScale: { borderColor: isLight ? "#d9e0e8" : "#2b3a4d", timeVisible: true, secondsVisible: false, rightOffset: 8, barSpacing: 9, minBarSpacing: 2 },
+      timeScale: { borderColor: isLight ? "#d9e0e8" : "#2b3a4d", timeVisible: true, secondsVisible: false, rightOffset: 8, barSpacing: 9, minBarSpacing: 2, tickMarkFormatter: (time: any) => new Date(Number(time) * 1000).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" }) },
+      localization: { locale: "en-IN", timeFormatter: (time: any) => new Date(Number(time) * 1000).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", dateStyle: "medium", timeStyle: "medium" }) },
       crosshair: { mode: CrosshairMode.Normal, vertLine: { color: isLight ? "#667085" : "#8ca0b8", width: 1, style: 2, labelBackgroundColor: isLight ? "#344054" : "#30445d" }, horzLine: { color: isLight ? "#667085" : "#8ca0b8", width: 1, style: 2, labelBackgroundColor: isLight ? "#344054" : "#30445d" } },
       handleScroll: { mouseWheel: true, pressedMouseMove: true, horzTouchDrag: true, vertTouchDrag: false },
       handleScale: { axisPressedMouseMove: true, mouseWheel: true, pinch: true },
@@ -161,7 +162,7 @@ export default function IndexChartWorkspace() {
       try { current.removePriceLine(lastPriceLineRef.current); } catch { /* previous series was removed */ }
       lastPriceLineRef.current = null;
     }
-    if (latest) lastPriceLineRef.current = current.createPriceLine({ price: Number(latest.close), color: "#e3b341", lineWidth: 1, lineStyle: 2, axisLabelVisible: true, title: "Last" });
+    if (latest || selectedQuote) lastPriceLineRef.current = current.createPriceLine({ price: Number(selectedQuote?.last_price ?? latest!.close), color: "#e3b341", lineWidth: 1, lineStyle: 2, axisLabelVisible: true, title: selectedQuote ? "LTP" : "Last" });
     chart.timeScale().fitContent();
     const crosshair = (param: any) => {
       if (!param?.time || !param.seriesData) { setHovered(null); return; }
@@ -170,7 +171,7 @@ export default function IndexChartWorkspace() {
     };
     chart.subscribeCrosshairMove(crosshair);
     return () => chart.unsubscribeCrosshairMove(crosshair);
-  }, [candles, mode, theme, latest, candleByTime]);
+  }, [candles, mode, theme, latest, candleByTime, selectedQuote?.last_price]);
 
   const onRefresh = async () => { setRefreshing(true); await Promise.all([refreshQuotes(), loadCandles()]); setRefreshing(false); };
   const setLatest = () => chartRef.current?.timeScale().scrollToRealTime();
@@ -214,9 +215,9 @@ export default function IndexChartWorkspace() {
         </div><span className={live ? "quote-state live" : "quote-state"}><i />{live ? "LIVE QUOTE" : selectedQuote ? "LAST TICK · STALE" : "WAITING FOR TICK"}</span>
       </div>
       <div className="index-chart-toolbar">
-        <div className="chart-control-group"><span>TIMEFRAME</span>{intervals.map(value => <button key={value} className={interval === value ? "chart-chip active" : "chart-chip"} onClick={() => setInterval(value)}>{value}</button>)}</div>
+        <div className="chart-control-group"><span>TIMEFRAME</span>{intervals.map(value => <button key={value} className={interval === value ? "chart-chip active" : "chart-chip"} onClick={() => setInterval(value)}>{value.toUpperCase()}</button>)}</div>
         <div className="chart-control-group chart-mode-group"><span>CHART</span><button className={mode === "candles" ? "chart-chip active" : "chart-chip"} onClick={() => setMode("candles")}>Candles</button><button className={mode === "line" ? "chart-chip active" : "chart-chip"} onClick={() => setMode("line")}>Line</button><button className={mode === "bars" ? "chart-chip active" : "chart-chip"} onClick={() => setMode("bars")}>OHLC</button></div>
-        <div className="chart-control-group"><span>DISPLAY</span><button className="chart-chip" onClick={() => setTheme(v => v === "dark" ? "light" : "dark")}>{theme === "dark" ? "Light theme" : "Dark theme"}</button><button className="chart-chip" onClick={resetView}>Reset view</button><button className="chart-chip" onClick={setLatest}>Latest</button><button className="chart-chip" onClick={() => void toggleFullscreen()}>Full screen</button></div>
+        <div className="chart-control-group"><span>DISPLAY</span><button className="chart-chip" onClick={() => setTheme(v => v === "dark" ? "light" : "dark")}>{theme === "dark" ? "Light theme" : "Dark theme"}</button><button className="chart-chip" onClick={resetView}>Reset view</button><button className="chart-chip" onClick={() => chartRef.current?.priceScale("right").applyOptions({ autoScale: true })}>Auto scale</button><button className="chart-chip" onClick={setLatest}>Latest</button><button className="chart-chip" onClick={() => void toggleFullscreen()}>Full screen</button></div>
       </div>
       <div className="chart-hover-readout">
         <strong>{selected?.display_name ?? "NIFTY 50"} · NSE</strong><span>{activeBar ? new Date(activeBar.timestamp).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", dateStyle: "medium", timeStyle: "medium" }) + " IST" : "Move crosshair over a candle"}</span>
