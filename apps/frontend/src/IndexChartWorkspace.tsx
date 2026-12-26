@@ -23,7 +23,7 @@ async function getJson<T>(url: string): Promise<T> {
     let detail = body || `HTTP ${response.status}`;
     try {
       const parsed = JSON.parse(body);
-      detail = typeof parsed.detail === "string" ? parsed.detail : (parsed.detail?.message ? parsed.detail.message + (parsed.detail.available_from ? " Available from " + parsed.detail.available_from + " to " + parsed.detail.available_to + "." : "") : JSON.stringify(parsed.detail ?? parsed));
+      detail = typeof parsed.detail === "string" ? parsed.detail : (parsed.detail?.message ? parsed.detail.message + (parsed.detail.provider_code ? " Provider code: " + parsed.detail.provider_code + "." : "") + (parsed.detail.provider_message ? " Dhan: " + parsed.detail.provider_message : "") + (parsed.detail.requested_from ? " Requested: " + parsed.detail.requested_from + " to " + parsed.detail.requested_to + "." : "") + (parsed.detail.available_from ? " Available from " + parsed.detail.available_from + " to " + parsed.detail.available_to + "." : "") : JSON.stringify(parsed.detail ?? parsed));
     } catch { /* retain response text */ }
     throw new Error(detail);
   }

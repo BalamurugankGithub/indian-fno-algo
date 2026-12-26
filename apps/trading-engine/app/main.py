@@ -1208,11 +1208,35 @@ async def get_dhan_index_history(
     except httpx.HTTPStatusError as exc:
         status = exc.response.status_code
         if status in {400, 422}:
+            # Preserve Dhan's own validation response. The previous generic
+            # message hid whether the provider rejected a field, date window,
+            # instrument mapping, or account entitlement.
+            try:
+                provider_body = exc.response.json()
+                provider_detail = provider_body.get("remarks") or provider_body.get("data") or provider_body
+                provider_message = str(
+                    provider_detail.get("errorMessage")
+                    or provider_detail.get("error_message")
+                    or provider_detail.get("message")
+                    or provider_detail
+                )[:500] if isinstance(provider_detail, dict) else str(provider_detail)[:500]
+                provider_code = (
+                    provider_detail.get("errorCode")
+                    or provider_detail.get("error_code")
+                    or provider_detail.get("code")
+                ) if isinstance(provider_detail, dict) else None
+            except (ValueError, TypeError):
+                provider_message = exc.response.text[:500]
+                provider_code = None
             raise HTTPException(status_code=422, detail={
                 "message": "Dhan rejected this historical date range or interval. No alternate interval was substituted.",
-                "provider_status": status, "requested_interval": interval.value,
+                "provider_status": status, "provider_code": provider_code,
+                "provider_message": provider_message,
+                "requested_interval": interval.value,
                 "source_interval": source_interval,
-                "hint": "Try a shorter date range; actual retention is account/API dependent.",
+                "requested_from": requested_start.isoformat(),
+                "requested_to": requested_end.isoformat(),
+                "hint": "The provider response above identifies the rejected input; no sample or substitute candles were returned.",
             }) from exc
         raise HTTPException(status_code=502, detail=f"Dhan historical data request failed: HTTP {status}") from exc
     except httpx.HTTPError as exc:
