@@ -44,8 +44,7 @@ function rangeStart(range: RangeKey, interval: string, today: Date): string {
   // Perform calendar arithmetic in UTC using the IST calendar date. This avoids
   // browser-machine timezone/DST differences shifting a requested range by a day.
   const d = new Date(Date.UTC(year, month - 1, day));
-  if (range === "MAX") d.setUTCFullYear(d.getUTCFullYear() - 5);
-  else if (range === "1W" || range === "1D") d.setUTCDate(d.getUTCDate() - 7);
+  if (range === "1W" || range === "1D") d.setUTCDate(d.getUTCDate() - 7);
   else {
     const months: Record<string, number> = { "1M": 1, "3M": 3, "6M": 6, "1Y": 12, "3Y": 36, "5Y": 60 };
     const amount = months[range] ?? 1;
