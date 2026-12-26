@@ -1226,6 +1226,8 @@ async def get_dhan_index_history(
         "source_interval": source_interval, "request_batches": len(request_dates),
         "available_history_start": rows[0]["timestamp"] if rows else None,
         "available_history_end": rows[-1]["timestamp"] if rows else None,
+        "requested_history_start": requested_start.isoformat(),
+        "requested_history_end": requested_end.isoformat(),
         "documented_retention_start": (datetime.now(ist).date().replace(year=datetime.now(ist).date().year - INTRADAY_HISTORY_YEARS)).isoformat() if is_intraday else NIFTY_HISTORY_START.isoformat(),
         "timezone": "Asia/Kolkata", "read_only": True,
     }

@@ -7,7 +7,7 @@ type Quote = { timestamp: string; received_at?: string | null; last_price: strin
 type IndexQuote = { instrument_id: string; symbol: string; display_name: string; exchange: string; quote: Quote | null };
 type QuoteResponse = { provider_id: string; feed_status: string; accepted_ticks: number; connection_count: number; last_message_at?: string | null; quotes: IndexQuote[] };
 type Candle = { instrument_id: string; interval: string; timestamp: string; open: string; high: string; low: string; close: string; volume: number; source: string };
-type CandleResponse = { instrument_id: string; interval: string; count: number; candles: Candle[]; source_interval?: string; request_batches?: number; available_history_start?: string; available_history_end?: string; documented_retention_start?: string; timezone?: string };
+type CandleResponse = { instrument_id: string; interval: string; count: number; candles: Candle[]; source_interval?: string; request_batches?: number; available_history_start?: string; available_history_end?: string; requested_history_start?: string; requested_history_end?: string; documented_retention_start?: string; timezone?: string };
 type ChartMode = "candles" | "line" | "bars";
 type RangeKey = "1D" | "1W" | "1M" | "3M" | "6M" | "1Y" | "3Y" | "5Y" | "ALL" | "CUSTOM";
 const intervals = ["1m", "3m", "5m", "15m", "30m", "1h", "1d", "1w", "1M"] as const;
@@ -135,7 +135,11 @@ export default function IndexChartWorkspace() {
       setCandles(next);
       const coverageStart = result.available_history_start ? new Date(result.available_history_start).toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata" }) : "";
       const coverageEnd = result.available_history_end ? new Date(result.available_history_end).toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata" }) : "";
-      setCoverage(coverageStart && coverageEnd ? coverageStart + " – " + coverageEnd + " · " + result.request_batches + " batches" : "");
+      const requestedStart = result.requested_history_start ? new Date(result.requested_history_start).toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata" }) : from;
+      const requestedEnd = result.requested_history_end ? new Date(result.requested_history_end).toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata" }) : to;
+      setCoverage(coverageStart && coverageEnd
+        ? "Returned " + coverageStart + " – " + coverageEnd + " · requested " + requestedStart + " – " + requestedEnd + " · " + result.request_batches + " batches"
+        : "Requested " + requestedStart + " – " + requestedEnd + " · no candles returned");
       setChartUpdated(new Date());
       if (!next.length) setChartError("Dhan returned no historical candles for this selection. The API may not retain this interval/date range for your account. No substitute timeframe or sample prices are displayed.");
     } catch (e) {
@@ -169,12 +173,26 @@ export default function IndexChartWorkspace() {
       handleScale: { axisPressedMouseMove: true, mouseWheel: true, pinch: true },
     });
     chartRef.current = chart;
-    const observer = new ResizeObserver(entries => {
-      const width = entries[0]?.contentRect.width;
-      if (width && chartRef.current) chartRef.current.applyOptions({ width });
-    });
+    const resizeChart = () => {
+      const host = chartHost.current;
+      const activeChart = chartRef.current;
+      if (!host || !activeChart) return;
+      const width = Math.floor(host.clientWidth);
+      const height = Math.floor(host.clientHeight);
+      if (width > 0 && height > 0) activeChart.resize(width, height);
+    };
+    const observer = new ResizeObserver(resizeChart);
     observer.observe(chartHost.current);
-    return () => { observer.disconnect(); chart.remove(); chartRef.current = null; seriesRef.current = null; };
+    const onFullscreenChange = () => window.requestAnimationFrame(resizeChart);
+    document.addEventListener("fullscreenchange", onFullscreenChange);
+    window.addEventListener("resize", resizeChart);
+    window.requestAnimationFrame(resizeChart);
+    return () => {
+      observer.disconnect();
+      document.removeEventListener("fullscreenchange", onFullscreenChange);
+      window.removeEventListener("resize", resizeChart);
+      chart.remove(); chartRef.current = null; seriesRef.current = null;
+    };
   }, [theme]);
 
   useEffect(() => {
@@ -312,10 +330,18 @@ export default function IndexChartWorkspace() {
     setRange("CUSTOM");
   };
   const toggleFullscreen = async () => {
-    const node = chartHost.current?.parentElement;
+    const node = chartHost.current?.closest(".index-chart-panel");
     if (!node) return;
-    if (document.fullscreenElement) await document.exitFullscreen();
-    else if (node.requestFullscreen) await node.requestFullscreen();
+    try {
+      if (document.fullscreenElement) await document.exitFullscreen();
+      else await node.requestFullscreen({ navigationUI: "hide" });
+      window.requestAnimationFrame(() => {
+        const host = chartHost.current;
+        if (host && chartRef.current) chartRef.current.resize(host.clientWidth, host.clientHeight);
+      });
+    } catch (error) {
+      setChartError(error instanceof Error ? "Full screen unavailable: " + error.message : "Full screen is unavailable in this browser window.");
+    }
   };
 
   return <section className="index-terminal-workspace">
