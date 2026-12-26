@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import ChartEngine, { type ChartEngineHandle } from "./ChartEngine";
 import { normalizeChartBars } from "./chartData";
-import type { ChartBar, ChartRange } from "./chartTypes";
+import type { ChartBar, ChartMode, ChartRange } from "./chartTypes";
 import { NIFTY_CHART_CONFIG } from "./chartConfigurations";
 import { calculateNiftyHeadline, isNseMarketSessionOpen, loadLastCompletedNiftySession, type AppTheme, type DailySessionValue } from "./marketHeadline";
 
