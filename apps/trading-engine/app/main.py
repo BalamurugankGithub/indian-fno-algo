@@ -1151,6 +1151,9 @@ async def get_dhan_index_history(
         endpoint = f"{DHAN_CHARTS_URL}/historical"
         source_interval = "1d"
 
+    successful_provider_windows = 0
+    first_no_data_error: httpx.HTTPStatusError | None = None
+
     async def fetch_window(client: httpx.AsyncClient, first: date, last: date) -> list[dict]:
         if is_intraday:
             window_start = max(requested_start, datetime.combine(first, time(9, 15), tzinfo=ist))
@@ -1177,7 +1180,38 @@ async def get_dhan_index_history(
             retry_after = response.headers.get("Retry-After")
             delay = min(8.0, float(retry_after)) if retry_after and retry_after.replace(".", "", 1).isdigit() else 0.5 * (2 ** attempt)
             await asyncio.sleep(delay)
-        response.raise_for_status()
+        try:
+            response.raise_for_status()
+        except httpx.HTTPStatusError as exc:
+            # Dhan returns DH-907 when a daily request window contains no
+            # trading session (for example, a trailing weekend/market holiday).
+            # Split that window down to individual dates so valid earlier
+            # candles are not discarded with an empty trailing window.
+            nonlocal first_no_data_error
+            provider_code = None
+            try:
+                error_body = response.json()
+                remarks = error_body.get("remarks") if isinstance(error_body, dict) else None
+                data = error_body.get("data") if isinstance(error_body, dict) else None
+                for candidate in (remarks, data, error_body):
+                    if isinstance(candidate, dict):
+                        provider_code = candidate.get("error_code") or candidate.get("errorCode") or candidate.get("code")
+                        if provider_code:
+                            break
+            except (ValueError, TypeError):
+                pass
+            if not is_intraday and str(provider_code) == "DH-907":
+                if first_no_data_error is None:
+                    first_no_data_error = exc
+                if first < last:
+                    midpoint = first + timedelta(days=(last - first).days // 2)
+                    left = await fetch_window(client, first, midpoint)
+                    right = await fetch_window(client, midpoint + timedelta(days=1), last)
+                    return left + right
+                return []
+            raise
+        nonlocal successful_provider_windows
+        successful_provider_windows += 1
         body = response.json()
         if not isinstance(body, dict) or str(body.get("status", "success")).lower() not in {"success", "true", "200"}:
             raise ValueError("Dhan historical API returned an unsuccessful status")
@@ -1199,6 +1233,10 @@ async def get_dhan_index_history(
                         last_request_at = loop.time()
                     return await fetch_window(client, first, last)
             batches = await asyncio.gather(*(bounded_fetch(first, last) for first, last in request_dates))
+        if not is_intraday and successful_provider_windows == 0 and first_no_data_error is not None:
+            # Every attempted daily window was rejected: preserve Dhan's real
+            # provider error instead of disguising an invalid request as empty history.
+            raise first_no_data_error
         rows_by_timestamp = {row["timestamp"]: row for batch in batches for row in batch}
         rows = sorted(rows_by_timestamp.values(), key=lambda row: row["timestamp"])
         if interval in {CandleInterval.THREE_MINUTES, CandleInterval.THIRTY_MINUTES, CandleInterval.ONE_WEEK, CandleInterval.ONE_MONTH}:
