@@ -216,7 +216,7 @@ export default function IndexChartWorkspace({ selectedInstrumentId = "NSE:NIFTY:
         </div><span className={live ? "quote-state live" : "quote-state"}><i />{live ? "LIVE QUOTE" : selectedQuote ? "LAST TICK · STALE" : "WAITING FOR TICK"}</span>
       </div>
       <ChartToolbar config={NIFTY_CHART_CONFIG} mode={mode} interval={interval} range={range} theme={theme} placement="top" onModeChange={switchChartMode} onIntervalChange={value => setInterval(value as (typeof intervals)[number])} onRangeChange={setRange} onZoom={zoomTimeScale} onFit={resetView} onAutoScale={() => chartEngineRef.current?.autoScale()} onLatest={setLatest} onFullscreen={() => void toggleFullscreen()} />
-      <ChartHoverReadout instrumentLabel={selected?.display_name ?? NIFTY_CHART_CONFIG.displayName} exchange={selected?.exchange ?? NIFTY_CHART_CONFIG.exchange} mode={mode} bar={activeBar} currencySymbol="₹" />
+      <ChartHoverReadout instrumentLabel={selected?.display_name ?? NIFTY_CHART_CONFIG.displayName} exchange={selected?.exchange ?? NIFTY_CHART_CONFIG.exchange} mode={mode} bar={activeBar} currencySymbol="₹" timezone={NIFTY_CHART_CONFIG.timezone} />
       {chartLoading && <div className="chart-message">Loading genuine {requestInterval.toUpperCase()} data from DhanHQ…</div>}
       {chartError && !chartLoading && <div className="chart-error" role="alert">{chartError}</div>}
       <ChartEngine ref={chartEngineRef} bars={chartBars} config={NIFTY_CHART_CONFIG} mode={mode} theme={theme} range={range} interval={requestInterval} priceLine={selectedQuote?.last_price != null ? Number(selectedQuote.last_price) : latest?.close != null ? Number(latest.close) : null} onCrosshairMove={setHovered} />
