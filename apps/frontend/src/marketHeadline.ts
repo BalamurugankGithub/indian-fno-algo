@@ -1,3 +1,4 @@
+export type AppTheme = "dark" | "light" | "midnight";
 export type IndexQuoteValue = {
   last_price?: string | null;
   close?: string | null;
