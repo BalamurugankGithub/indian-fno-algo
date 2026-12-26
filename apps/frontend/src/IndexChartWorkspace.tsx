@@ -127,9 +127,13 @@ export default function IndexChartWorkspace() {
       });
       const result = await getJson<CandleResponse>(`/api/v1/market-data/history?${params.toString()}`);
       if (requestId !== chartRequestRef.current) return;
-      let next = result.candles;
+      // Normalize order at the UI boundary: the 1D view must use the most
+      // recent trading session returned by Dhan, not assume provider array order.
+      let next = [...result.candles].sort((a, b) => a.timestamp.localeCompare(b.timestamp));
       if (range === "1D" && interval !== "1w" && interval !== "1M" && next.length) {
-        const lastDate = istDate(new Date(next[next.length - 1].timestamp));
+        const latestTimestamp = next.reduce((latest, candle) =>
+          candle.timestamp > latest ? candle.timestamp : latest, next[0].timestamp);
+        const lastDate = istDate(new Date(latestTimestamp));
         next = next.filter(c => istDate(new Date(c.timestamp)) === lastDate);
       }
       setCandles(next);
@@ -209,11 +213,12 @@ export default function IndexChartWorkspace() {
     }
     const current = seriesRef.current;
     const visibleRange = chart.timeScale().getVisibleRange();
-    current.setData(candles.map(c => {
+    const chartData = candles.map(c => {
       const time = Math.floor(new Date(c.timestamp).getTime() / 1000);
       if (mode === "line") return { time, value: Number(c.close) };
       return { time, open: Number(c.open), high: Number(c.high), low: Number(c.low), close: Number(c.close) };
-    }));
+    });
+    current.setData(chartData);
     if (lastPriceLineRef.current) {
       try { current.removePriceLine(lastPriceLineRef.current); } catch { /* previous series was removed */ }
       lastPriceLineRef.current = null;
@@ -224,7 +229,14 @@ export default function IndexChartWorkspace() {
     if (candles.length === 0) {
       shouldFitContentRef.current = true;
     } else if (shouldFitContentRef.current || !visibleRange) {
+      // fitContent alone can retain a stale time-scale window in some update
+      // sequences. Explicitly set the logical window to the full new dataset
+      // so 1D, multi-month and ALL selections all show their returned candles.
       chart.timeScale().fitContent();
+      chart.timeScale().setVisibleLogicalRange({
+        from: 0,
+        to: Math.max(1, chartData.length),
+      });
       shouldFitContentRef.current = false;
     } else {
       try { chart.timeScale().setVisibleRange(visibleRange); } catch { /* preserve prior viewport when possible */ }
