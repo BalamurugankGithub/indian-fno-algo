@@ -45,10 +45,11 @@ export default function MarketWatchWorkspace({ onOpenChart }: { onOpenChart: (in
   useEffect(() => {
     let active = true;
     const loadLastSession = async () => {
-      if (!item || sessionOpen) { setDailyClose(null); return; }
+      if (sessionOpen) { setDailyClose(null); return; }
+      const instrumentId = item?.instrument_id ?? "NSE:NIFTY:INDEX";
       try {
         const today = new Date(); const from = new Date(today); from.setDate(from.getDate() - 14);
-        const params = new URLSearchParams({ instrument_id: item.instrument_id, interval: "1d", start: isoIst(istDate(from)), end: isoIst(istDate(today), true) });
+        const params = new URLSearchParams({ instrument_id: instrumentId, interval: "1d", start: isoIst(istDate(from)), end: isoIst(istDate(today), true) });
         const response = await fetch("/api/v1/market-data/history?" + params.toString());
         if (!response.ok) throw new Error("Daily close history unavailable");
         const result = await response.json() as DailyHistory;
@@ -67,7 +68,7 @@ export default function MarketWatchWorkspace({ onOpenChart }: { onOpenChart: (in
   return <section className="market-watch-workspace">
     <div className="index-workspace-heading"><div><span className="eyebrow">NSE · INDEX MARKET WATCH</span><h2>Market Watch</h2><p className="muted small">NIFTY 50 live value during market hours, or the latest closing value after the session.</p></div><span className={live ? "feed-state connected" : "feed-state"}><i />{label}</span></div>
     {error && <div className="notice" role="alert">{error}</div>}
-    <button type="button" className="terminal-panel nifty-market-card" onClick={() => item && onOpenChart(item.instrument_id)} disabled={!item}>
+    <button type="button" className="terminal-panel nifty-market-card" onClick={() => onOpenChart(item?.instrument_id ?? "NSE:NIFTY:INDEX")}>
       <div className="nifty-market-card-top"><div><span className="eyebrow">NSE · NIFTY 50</span><h3>{item?.display_name ?? "NIFTY 50"}</h3></div><span className={live ? "quote-state live" : "quote-state"}><i />{live ? "LIVE" : sessionOpen ? "WAITING FOR LIVE TICK" : "LAST CLOSE"}</span></div>
       <div className="nifty-market-value">{displayPrice != null ? "₹" + price(displayPrice) : "—"}</div>
       <div className={change !== null && change >= 0 ? "live-change up" : "live-change down"}>{change === null ? "Change unavailable" : `${change >= 0 ? "+" : ""}₹${price(change)}  (${percent! >= 0 ? "+" : ""}${price(percent!)}%)`}</div>
