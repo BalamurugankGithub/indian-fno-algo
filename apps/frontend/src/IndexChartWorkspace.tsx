@@ -79,7 +79,6 @@ export default function IndexChartWorkspace({ selectedInstrumentId = "NSE:NIFTY:
   const [refreshing, setRefreshing] = useState(false);
   const [theme, setTheme] = useState<"dark" | "light">("dark");
   const chartHost = useRef<HTMLDivElement | null>(null);
-  const displayRef = useRef<{ range: RangeKey; interval: string; mode: ChartMode }>({ range, interval, mode });
   const chartRef = useRef<any>(null);
   const seriesRef = useRef<any>(null);
   const lastPriceLineRef = useRef<any>(null);
@@ -110,8 +109,6 @@ export default function IndexChartWorkspace({ selectedInstrumentId = "NSE:NIFTY:
   }, []);
 
   const requestInterval = mode === "line" ? (range === "1D" || range === "1W" ? "5m" : "1d") : interval;
-
-  useEffect(() => { displayRef.current = { range, interval: requestInterval, mode }; }, [range, interval, requestInterval, mode]);
 
   const loadCandles = useCallback(async () => {
     if (!instrumentId) return;
@@ -330,7 +327,7 @@ export default function IndexChartWorkspace({ selectedInstrumentId = "NSE:NIFTY:
       <div className="index-chart-toolbar">
         <div className="chart-control-group"><button className="chart-chip" onClick={() => onBack?.()}>← Market Watch</button><button className={mode === "candles" ? "chart-chip active" : "chart-chip"} onClick={switchChartMode}>{mode === "line" ? "Switch to Terminal" : "Switch to Line Graph"}</button></div>
         {mode === "candles" && <><div className="chart-control-group"><span>TIMEFRAME</span>{intervals.map(value => <button key={value} className={interval === value ? "chart-chip active" : "chart-chip"} onClick={() => setInterval(value)}>{value.toUpperCase()}</button>)}</div><div className="chart-control-group terminal-range-controls"><span>DATE RANGE</span>{ranges.map(value => <button key={value} className={range === value ? "chart-chip active" : "chart-chip"} onClick={() => setRange(value)}>{value}</button>)}</div></>}
-        <div className="chart-control-group"><span>DISPLAY</span><button className="chart-chip" onClick={() => setTheme(v => v === "dark" ? "light" : "dark")}>{theme === "dark" ? "Light theme" : "Dark theme"}</button><button className="chart-chip" onClick={resetView}>Reset view</button><button className="chart-chip" onClick={() => chartRef.current?.priceScale("right").applyOptions({ autoScale: true })}>Auto scale</button><button className="chart-chip" onClick={setLatest}>Latest</button><button className="chart-chip" onClick={() => void toggleFullscreen()}>Exit full screen</button></div>
+        {mode === "candles" && (<div className="chart-control-group"><span>DISPLAY</span><button className="chart-chip" onClick={() => setTheme(v => v === "dark" ? "light" : "dark")}>{theme === "dark" ? "Light theme" : "Dark theme"}</button><button className="chart-chip" onClick={resetView}>Reset view</button><button className="chart-chip" onClick={() => chartRef.current?.priceScale("right").applyOptions({ autoScale: true })}>Auto scale</button><button className="chart-chip" onClick={setLatest}>Latest</button><button className="chart-chip" onClick={() => void toggleFullscreen()}>Exit full screen</button></div>)}
       </div>
       <div className="chart-hover-readout">
         <strong>{selected?.display_name ?? "NIFTY 50"} · NSE</strong><span>{activeBar ? new Date(activeBar.timestamp).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", dateStyle: "medium", timeStyle: "medium" }) + " IST" : "Move crosshair over the graph"}</span>
