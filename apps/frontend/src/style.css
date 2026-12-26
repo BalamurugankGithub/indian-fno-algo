@@ -541,7 +541,7 @@ body{background:#080f1a}
 .index-chart-panel:fullscreen .index-chart-canvas{
   flex:1 1 0;height:auto;min-height:180px;max-height:none;width:100%;min-width:0;padding:0;
 }
-.index-chart-panel:fullscreen .range-toolbar{display:none}
+.index-chart-panel:fullscreen .terminal-range-toolbar-placeholder{display:none}
 .index-chart-panel:fullscreen .chart-navigation-footer{flex:0 0 auto;padding-top:7px;margin-top:0;font-size:.62rem}
 .index-chart-panel:fullscreen .chart-navigation-footer span:nth-child(2){max-width:55%;overflow-wrap:anywhere}
 @media(max-width:760px){
