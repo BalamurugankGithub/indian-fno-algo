@@ -363,7 +363,7 @@ export default function IndexChartWorkspace({ selectedInstrumentId = "NSE:NIFTY:
       {chartLoading && <div className="chart-message">Loading genuine {requestInterval.toUpperCase()} data from DhanHQ…</div>}{loadingOlder && <div className="chart-message">Loading older historical candles…</div>}
       {chartError && !chartLoading && <div className="chart-error" role="alert">{chartError}</div>}
       <div className={`index-chart-canvas ${theme}`} ref={chartHost} />
-      <div className={`index-chart-toolbar range-toolbar ${mode === "candles" ? "line-only-range-toolbar" : ""}`}>
+      <div className={`index-chart-toolbar range-toolbar ${mode === "candles" ? "terminal-range-toolbar-placeholder" : ""}`}>
         {mode === "line" && <div className="chart-control-group"><span>DATE RANGE</span>{ranges.map(value => <button key={value} className={range === value ? "chart-chip active" : "chart-chip"} onClick={() => setRange(value)}>{value}</button>)}</div>}
       </div>
       <div className="chart-navigation-footer"><span>{candles.length.toLocaleString("en-IN")} bars · {requestInterval.toUpperCase()} data · Dhan historical API · IST</span><span>{coverage ? "Coverage: " + coverage : ""}</span><span>{chartUpdated ? `Updated ${chartUpdated.toLocaleTimeString("en-IN")}` : "Not loaded"}</span></div>
