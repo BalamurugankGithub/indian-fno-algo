@@ -72,10 +72,10 @@ export default function MarketWatchWorkspace({ onOpenChart }: { onOpenChart: (in
       <div className="nifty-market-card-top"><div><span className="eyebrow">NSE · NIFTY 50</span><h3>{item?.display_name ?? "NIFTY 50"}</h3></div><span className={live ? "quote-state live" : "quote-state"}><i />{live ? "LIVE" : sessionOpen ? "WAITING FOR LIVE TICK" : "LAST CLOSE"}</span></div>
       <div className="nifty-market-value">{displayPrice != null ? "₹" + price(displayPrice) : "—"}</div>
       <div className={change !== null && change >= 0 ? "live-change up" : "live-change down"}>{change === null ? "Change unavailable" : `${change >= 0 ? "+" : ""}₹${price(change)}  (${percent! >= 0 ? "+" : ""}${price(percent!)}%)`}</div>
-      <div className="nifty-market-card-bottom"><span>{quote ? (live ? "Live quote · updating automatically" : "Latest completed session close") : "Waiting for verified Dhan NIFTY quote"}</span><strong>OPEN NIFTY CHART ↗</strong></div>
+      <div className="nifty-market-card-bottom"><span>{live ? "Live quote · updating automatically" : dailyClose ? "Latest completed session close · Dhan daily history" : quote ? "Last received quote · not live" : "Waiting for verified Dhan NIFTY quote"}</span><strong>OPEN NIFTY CHART ↗</strong></div>
       {!item && <p className="market-watch-error">NIFTY 50 quote is not present in the enabled index feed. Verify the Dhan NIFTY mapping and feed connection.</p>}
     </button>
-    <p className="footnote">Quotes are read from the Dhan market-data feed. A quote is marked LIVE only when a recent tick is received. Market-session status uses NSE regular weekday trading hours; exchange holidays and exceptional sessions are reflected by the actual tick freshness.</p>
+    <p className="footnote">Quotes are read from the Dhan market-data feed. A quote is marked LIVE only when a recent tick is received. Market-session status uses NSE regular weekday trading hours. On holidays or exceptional sessions, confirm status against the exchange calendar and actual tick freshness.</p>
     <div className="market-watch-updated">Last API refresh: {updated?.toLocaleTimeString("en-IN") ?? "Waiting"} · Auto refresh every 2 seconds</div>
   </section>;
 }
