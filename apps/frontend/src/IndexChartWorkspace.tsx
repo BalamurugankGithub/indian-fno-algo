@@ -60,7 +60,7 @@ function toIsoIst(date: string, end = false) {
   return new Date(`${date}T${end ? "23:59:59" : "00:00:00"}+05:30`).toISOString();
 }
 
-export default function IndexChartWorkspace({ selectedInstrumentId = "NSE:NIFTY:INDEX", onBack }: { selectedInstrumentId?: string; onBack?: () => void }) {
+export default function IndexChartWorkspace({ selectedInstrumentId = "NSE:NIFTY:INDEX", onBack, theme }: { selectedInstrumentId?: string; onBack?: () => void; theme: AppTheme }) {
   const [quotes, setQuotes] = useState<QuoteResponse | null>(null);
   const [selectedId, setSelectedId] = useState(selectedInstrumentId);
   const [interval, setInterval] = useState<(typeof intervals)[number]>("5m");
@@ -94,13 +94,27 @@ export default function IndexChartWorkspace({ selectedInstrumentId = "NSE:NIFTY:
   const live = quotes?.feed_status === "CONNECTED" && quoteAge !== null && quoteAge <= 5000;
   const latest = candles[candles.length - 1] ?? null;
   const activeBar = hovered ?? latest;
-  const previousBar = activeBar ? candles.find(c => new Date(c.timestamp).getTime() < new Date(activeBar.timestamp).getTime()) : null;
-  const barChange = activeBar && previousBar ? Number(activeBar.close) - Number(previousBar.close) : null;
-  const barChangePct = barChange !== null && previousBar && Number(previousBar.close) !== 0 ? barChange / Number(previousBar.close) * 100 : null;
-  const liveChange = selectedQuote?.close && Number(selectedQuote.close) > 0 ? Number(selectedQuote.last_price) - Number(selectedQuote.close) : null;
-  const headlinePrice = hovered ? hovered.close : selectedQuote?.last_price ?? latest?.close;
-  const headlineChange = hovered ? barChange : liveChange ?? barChange;
-  const headlineChangePct = hovered ? barChangePct : liveChange !== null && selectedQuote?.close ? liveChange / Number(selectedQuote.close) * 100 : barChangePct;
+  const sessionOpen = isNseMarketSessionOpen();
+  const [dailySession, setDailySession] = useState<DailySessionValue | null>(null);
+  const headline = calculateNiftyHeadline(selectedQuote, live, dailySession);
+  const headlinePrice = headline.price;
+  const headlineChange = headline.change;
+  const headlineChangePct = headline.percent;
+
+  useEffect(() => {
+    let active = true;
+    const load = async () => {
+      try {
+        const result = await loadLastCompletedNiftySession(instrumentId, sessionOpen);
+        if (active) setDailySession(result);
+      } catch {
+        if (active) setDailySession(null);
+      }
+    };
+    void load();
+    const timer = window.setInterval(() => void load(), 60000);
+    return () => { active = false; window.clearInterval(timer); };
+  }, [instrumentId, sessionOpen]);
 
   useEffect(() => { setSelectedId(selectedInstrumentId); }, [selectedInstrumentId]);
 
@@ -174,15 +188,19 @@ export default function IndexChartWorkspace({ selectedInstrumentId = "NSE:NIFTY:
 
   useEffect(() => {
     if (!chartHost.current) return;
-    const isLight = theme === "light";
+    const palette = theme === "light"
+      ? { background: "#ffffff", text: "#344054", grid: "#edf0f4", border: "#d9e0e8", crosshair: "#667085", label: "#344054" }
+      : theme === "midnight"
+        ? { background: "#11152b", text: "#b5bfd8", grid: "#252b49", border: "#343b5d", crosshair: "#a5b4fc", label: "#252b49" }
+        : { background: "#0b1421", text: "#9aabc2", grid: "#1d2a3a", border: "#2b3a4d", crosshair: "#8ca0b8", label: "#30445d" };
     const chart = createChart(chartHost.current, {
       width: chartHost.current.clientWidth || 900, height: 460,
-      layout: { background: { type: ColorType.Solid, color: isLight ? "#ffffff" : "#0b1421" }, textColor: isLight ? "#344054" : "#9aabc2", fontFamily: "Inter, system-ui, sans-serif" },
-      grid: { vertLines: { color: isLight ? "#edf0f4" : "#1d2a3a" }, horzLines: { color: isLight ? "#edf0f4" : "#1d2a3a" } },
-      rightPriceScale: { borderColor: isLight ? "#d9e0e8" : "#2b3a4d", autoScale: true, scaleMargins: { top: 0.12, bottom: 0.12 } },
-      timeScale: { borderColor: isLight ? "#d9e0e8" : "#2b3a4d", timeVisible: true, secondsVisible: false, rightOffset: 8, barSpacing: 9, minBarSpacing: 0.1, tickMarkFormatter: (time: any) => { const v = displayRef.current; const date = new Date(Number(time) * 1000); if (v.range === "1D") return date.toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit" }); if (v.range === "1W") return date.toLocaleString("en-IN", { timeZone: "Asia/Kolkata", weekday: "short", hour: "2-digit", minute: "2-digit" }); if (["1M", "3M"].includes(v.range)) return date.toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short" }); if (["6M", "1Y"].includes(v.range)) return date.toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short", year: "2-digit" }); return date.toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", month: "short", year: "2-digit" }); } },
+      layout: { background: { type: ColorType.Solid, color: palette.background }, textColor: palette.text, fontFamily: "Inter, system-ui, sans-serif" },
+      grid: { vertLines: { color: palette.grid }, horzLines: { color: palette.grid } },
+      rightPriceScale: { borderColor: palette.border, autoScale: true, scaleMargins: { top: 0.12, bottom: 0.12 } },
+      timeScale: { borderColor: palette.border, timeVisible: true, secondsVisible: false, rightOffset: 8, barSpacing: 9, minBarSpacing: 0.1, tickMarkFormatter: (time: any) => { const v = displayRef.current; const date = new Date(Number(time) * 1000); if (v.range === "1D") return date.toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit" }); if (v.range === "1W") return date.toLocaleString("en-IN", { timeZone: "Asia/Kolkata", weekday: "short", hour: "2-digit", minute: "2-digit" }); if (["1M", "3M"].includes(v.range)) return date.toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short" }); if (["6M", "1Y"].includes(v.range)) return date.toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short", year: "2-digit" }); return date.toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", month: "short", year: "2-digit" }); } },
       localization: { locale: "en-IN", timeFormatter: (time: any) => new Date(Number(time) * 1000).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", dateStyle: "medium", timeStyle: "medium" }) },
-      crosshair: { mode: CrosshairMode.Normal, vertLine: { color: isLight ? "#667085" : "#8ca0b8", width: 1, style: 2, labelBackgroundColor: isLight ? "#344054" : "#30445d" }, horzLine: { color: isLight ? "#667085" : "#8ca0b8", width: 1, style: 2, labelVisible: true, labelBackgroundColor: isLight ? "#344054" : "#30445d" } },
+      crosshair: { mode: CrosshairMode.Normal, vertLine: { color: palette.crosshair, width: 1, style: 2, labelBackgroundColor: palette.label }, horzLine: { color: isLight ? "#667085" : "#8ca0b8", width: 1, style: 2, labelVisible: true, labelBackgroundColor: palette.label } },
       // Keep axis gestures independent: dragging the right axis adjusts price,
       // while dragging the bottom axis adjusts time. Wheel handling is routed
       // explicitly below instead of letting the chart-wide wheel handler alter
@@ -377,7 +395,7 @@ export default function IndexChartWorkspace({ selectedInstrumentId = "NSE:NIFTY:
         <div className="chart-control-group"><button className="chart-chip" onClick={() => onBack?.()}>← Market Watch</button><button className={mode === "candles" ? "chart-chip active" : "chart-chip"} onClick={switchChartMode}>{mode === "line" ? "Switch to Terminal" : "Switch to Line Graph"}</button></div>
         {mode === "candles" && <><div className="chart-control-group"><span>TIMEFRAME</span>{intervals.map(value => <button key={value} className={interval === value ? "chart-chip active" : "chart-chip"} onClick={() => setInterval(value)}>{value.toUpperCase()}</button>)}</div><div className="chart-control-group terminal-range-controls"><span>DATE RANGE</span>{ranges.map(value => <button key={value} className={range === value ? "chart-chip active" : "chart-chip"} onClick={() => setRange(value)}>{value}</button>)}</div></>}
         <div className="chart-control-group"><span>ZOOM</span><button className="chart-chip" onClick={() => zoomTimeScale(0.7)} aria-label="Zoom in">＋ Zoom in</button><button className="chart-chip" onClick={() => zoomTimeScale(1.4)} aria-label="Zoom out">－ Zoom out</button><button className="chart-chip" onClick={resetView}>Fit / Reset</button></div>
-        {mode === "candles" && (<div className="chart-control-group"><span>DISPLAY</span><button className="chart-chip" onClick={() => setTheme(v => v === "dark" ? "light" : "dark")}>{theme === "dark" ? "Light theme" : "Dark theme"}</button><button className="chart-chip" onClick={() => chartRef.current?.priceScale("right").applyOptions({ autoScale: true })}>Auto scale</button><button className="chart-chip" onClick={setLatest}>Latest</button><button className="chart-chip" onClick={() => void toggleFullscreen()}>Exit full screen</button></div>)}
+        {mode === "candles" && (<div className="chart-control-group"><span>DISPLAY</span><span className="chart-theme-label">APP THEME · {theme.toUpperCase()}</span><button className="chart-chip" onClick={() => chartRef.current?.priceScale("right").applyOptions({ autoScale: true })}>Auto scale</button><button className="chart-chip" onClick={setLatest}>Latest</button><button className="chart-chip" onClick={() => void toggleFullscreen()}>Exit full screen</button></div>)}
       </div>
       <div className="chart-hover-readout">
         <strong>{selected?.display_name ?? "NIFTY 50"} · NSE</strong><span>{activeBar ? new Date(activeBar.timestamp).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", dateStyle: "medium", timeStyle: "medium" }) + " IST" : "Move crosshair over the graph"}</span>
