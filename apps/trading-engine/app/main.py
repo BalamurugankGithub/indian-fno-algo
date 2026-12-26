@@ -1123,6 +1123,7 @@ async def get_dhan_index_history(
         CandleInterval.THREE_MINUTES: "1",
         CandleInterval.FIVE_MINUTES: "5",
         CandleInterval.FIFTEEN_MINUTES: "15",
+        CandleInterval.TWENTY_FIVE_MINUTES: "25",
         CandleInterval.THIRTY_MINUTES: "5",
         CandleInterval.ONE_HOUR: "60",
     }.get(interval)
