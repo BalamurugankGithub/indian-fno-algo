@@ -187,8 +187,10 @@ export default function IndexChartWorkspace({ selectedInstrumentId = "NSE:NIFTY:
       // while dragging the bottom axis adjusts time. Wheel handling is routed
       // explicitly below instead of letting the chart-wide wheel handler alter
       // the time scale while the pointer is over the price axis.
+      // Wheel over the plot zooms the time axis. Axis-specific wheel
+      // gestures are intercepted by routeAxisWheel above and remain isolated.
       handleScroll: { mouseWheel: false, pressedMouseMove: true, horzTouchDrag: true, vertTouchDrag: false },
-      handleScale: { axisPressedMouseMove: { time: true, price: true }, mouseWheel: false, pinch: true },
+      handleScale: { axisPressedMouseMove: { time: true, price: true }, mouseWheel: true, pinch: true },
     });
     chartRef.current = chart;
     const routeAxisWheel = (event: WheelEvent) => {
@@ -309,6 +311,17 @@ export default function IndexChartWorkspace({ selectedInstrumentId = "NSE:NIFTY:
 
   const onRefresh = async () => { setRefreshing(true); await Promise.all([refreshQuotes(), loadCandles()]); setRefreshing(false); };
   const setLatest = () => chartRef.current?.timeScale().scrollToRealTime();
+  // Zoom the plotted time window around its centre without changing the
+  // independent right-side price scale.
+  const zoomTimeScale = (factor: number) => {
+    const timeScale = chartRef.current?.timeScale();
+    const visible = timeScale?.getVisibleLogicalRange();
+    if (!visible) return;
+    const center = (visible.from + visible.to) / 2;
+    const currentSpan = Math.max(2, visible.to - visible.from);
+    const nextSpan = Math.max(2, Math.min(candles.length || currentSpan, currentSpan * factor));
+    timeScale.setVisibleLogicalRange({ from: center - nextSpan / 2, to: center + nextSpan / 2 });
+  };
   const switchChartMode = () => {
     if (mode === "line") {
       const node = chartHost.current?.closest(".index-chart-panel");
@@ -363,7 +376,8 @@ export default function IndexChartWorkspace({ selectedInstrumentId = "NSE:NIFTY:
       <div className="index-chart-toolbar">
         <div className="chart-control-group"><button className="chart-chip" onClick={() => onBack?.()}>← Market Watch</button><button className={mode === "candles" ? "chart-chip active" : "chart-chip"} onClick={switchChartMode}>{mode === "line" ? "Switch to Terminal" : "Switch to Line Graph"}</button></div>
         {mode === "candles" && <><div className="chart-control-group"><span>TIMEFRAME</span>{intervals.map(value => <button key={value} className={interval === value ? "chart-chip active" : "chart-chip"} onClick={() => setInterval(value)}>{value.toUpperCase()}</button>)}</div><div className="chart-control-group terminal-range-controls"><span>DATE RANGE</span>{ranges.map(value => <button key={value} className={range === value ? "chart-chip active" : "chart-chip"} onClick={() => setRange(value)}>{value}</button>)}</div></>}
-        {mode === "candles" && (<div className="chart-control-group"><span>DISPLAY</span><button className="chart-chip" onClick={() => setTheme(v => v === "dark" ? "light" : "dark")}>{theme === "dark" ? "Light theme" : "Dark theme"}</button><button className="chart-chip" onClick={resetView}>Reset view</button><button className="chart-chip" onClick={() => chartRef.current?.priceScale("right").applyOptions({ autoScale: true })}>Auto scale</button><button className="chart-chip" onClick={setLatest}>Latest</button><button className="chart-chip" onClick={() => void toggleFullscreen()}>Exit full screen</button></div>)}
+        <div className="chart-control-group"><span>ZOOM</span><button className="chart-chip" onClick={() => zoomTimeScale(0.7)} aria-label="Zoom in">＋ Zoom in</button><button className="chart-chip" onClick={() => zoomTimeScale(1.4)} aria-label="Zoom out">－ Zoom out</button><button className="chart-chip" onClick={resetView}>Fit / Reset</button></div>
+        {mode === "candles" && (<div className="chart-control-group"><span>DISPLAY</span><button className="chart-chip" onClick={() => setTheme(v => v === "dark" ? "light" : "dark")}>{theme === "dark" ? "Light theme" : "Dark theme"}</button><button className="chart-chip" onClick={() => chartRef.current?.priceScale("right").applyOptions({ autoScale: true })}>Auto scale</button><button className="chart-chip" onClick={setLatest}>Latest</button><button className="chart-chip" onClick={() => void toggleFullscreen()}>Exit full screen</button></div>)}
       </div>
       <div className="chart-hover-readout">
         <strong>{selected?.display_name ?? "NIFTY 50"} · NSE</strong><span>{activeBar ? new Date(activeBar.timestamp).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", dateStyle: "medium", timeStyle: "medium" }) + " IST" : "Move crosshair over the graph"}</span>
