@@ -43,6 +43,8 @@ const ChartEngine = forwardRef<ChartEngineHandle, Props>(function ChartEngine({
   const barsRef = useRef(bars);
   const callbackRef = useRef(onCrosshairMove);
   const fitRequestedRef = useRef(true);
+  const displayRef = useRef({ range, timezone: config.timezone });
+  displayRef.current = { range, timezone: config.timezone };
   barsRef.current = bars;
   callbackRef.current = onCrosshairMove;
 
@@ -98,14 +100,14 @@ const ChartEngine = forwardRef<ChartEngineHandle, Props>(function ChartEngine({
         borderColor: palette.border, timeVisible: true, secondsVisible: false, rightOffset: 8, barSpacing: 9, minBarSpacing: 0.1,
         tickMarkFormatter: (time: Time) => {
           const value = new Date(Number(time) * 1000);
-          if (range === "1D") return value.toLocaleTimeString("en-IN", { timeZone: config.timezone, hour: "2-digit", minute: "2-digit" });
-          if (range === "1W") return value.toLocaleString("en-IN", { timeZone: "Asia/Kolkata", weekday: "short", hour: "2-digit", minute: "2-digit" });
-          if (["1M", "3M"].includes(range)) return value.toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short" });
-          if (["6M", "1Y"].includes(range)) return value.toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short", year: "2-digit" });
-          return value.toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", month: "short", year: "2-digit" });
+          if (displayRef.current.range === "1D") return value.toLocaleTimeString("en-IN", { timeZone: displayRef.current.timezone, hour: "2-digit", minute: "2-digit" });
+          if (displayRef.current.range === "1W") return value.toLocaleString("en-IN", { timeZone: displayRef.current.timezone, weekday: "short", hour: "2-digit", minute: "2-digit" });
+          if (["1M", "3M"].includes(displayRef.current.range)) return value.toLocaleDateString("en-IN", { timeZone: displayRef.current.timezone, day: "2-digit", month: "short" });
+          if (["6M", "1Y"].includes(displayRef.current.range)) return value.toLocaleDateString("en-IN", { timeZone: displayRef.current.timezone, day: "2-digit", month: "short", year: "2-digit" });
+          return value.toLocaleDateString("en-IN", { timeZone: displayRef.current.timezone, month: "short", year: "2-digit" });
         },
       },
-      localization: { locale: "en-IN", timeFormatter: (time: Time) => new Date(Number(time) * 1000).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", dateStyle: "medium", timeStyle: "medium" }) },
+      localization: { locale: "en-IN", timeFormatter: (time: Time) => new Date(Number(time) * 1000).toLocaleString("en-IN", { timeZone: displayRef.current.timezone, dateStyle: "medium", timeStyle: "medium" }) },
       crosshair: { mode: CrosshairMode.Normal, vertLine: { color: palette.crosshair, width: 1, style: 2, labelBackgroundColor: palette.label }, horzLine: { color: palette.crosshair, width: 1, style: 2, labelVisible: true, labelBackgroundColor: palette.label } },
       handleScroll: { mouseWheel: false, pressedMouseMove: true, horzTouchDrag: true, vertTouchDrag: false },
       handleScale: { axisPressedMouseMove: { time: true, price: true }, mouseWheel: true, pinch: true },
