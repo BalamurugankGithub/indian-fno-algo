@@ -69,6 +69,7 @@ export default function IndexChartWorkspace({ selectedInstrumentId = "NSE:NIFTY:
   const [terminalRange, setTerminalRange] = useState<RangeKey>("1D");
   const range = mode === "line" ? lineRange : terminalRange;
   const setRange = (value: RangeKey) => mode === "line" ? setLineRange(value) : setTerminalRange(value);
+  const displayRef = useRef<{ range: RangeKey; interval: string; mode: ChartMode }>({ range, interval, mode });
   const [candles, setCandles] = useState<Candle[]>([]);
   const [hovered, setHovered] = useState<Candle | null>(null);
   const [quoteError, setQuoteError] = useState("");
@@ -109,6 +110,8 @@ export default function IndexChartWorkspace({ selectedInstrumentId = "NSE:NIFTY:
   }, []);
 
   const requestInterval = mode === "line" ? (range === "1D" || range === "1W" ? "5m" : "1d") : interval;
+
+  useEffect(() => { displayRef.current = { range, interval: requestInterval, mode }; }, [range, interval, requestInterval, mode]);
 
   const loadCandles = useCallback(async () => {
     if (!instrumentId) return;
