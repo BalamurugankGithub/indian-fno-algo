@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import ChartEngine, { type ChartEngineHandle } from "./ChartEngine";
+import ChartToolbar from "./ChartToolbar";
+import ChartHoverReadout from "./ChartHoverReadout";
 import { normalizeChartBars } from "./chartData";
 import type { ChartBar, ChartMode, ChartRange } from "./chartTypes";
 import { NIFTY_CHART_CONFIG } from "./chartConfigurations";
@@ -216,22 +218,12 @@ export default function IndexChartWorkspace({ selectedInstrumentId = "NSE:NIFTY:
             <span className={headlineChange !== null && headlineChange >= 0 ? "up" : "down"}>{headlineChange === null ? "Change unavailable" : `${headlineChange >= 0 ? "+" : ""}${fmt(headlineChange)} (${headlineChangePct! >= 0 ? "+" : ""}${fmt(headlineChangePct!)}%)`}</span></div>
         </div><span className={live ? "quote-state live" : "quote-state"}><i />{live ? "LIVE QUOTE" : selectedQuote ? "LAST TICK · STALE" : "WAITING FOR TICK"}</span>
       </div>
-      <div className="index-chart-toolbar">
-        <div className="chart-control-group"><button className={mode === "candles" ? "chart-chip active" : "chart-chip"} onClick={switchChartMode}>{mode === "line" ? "Switch to Terminal" : "Switch to Line Graph"}</button></div>
-        {mode === "candles" && <><div className="chart-control-group"><span>TIMEFRAME</span>{intervals.map(value => <button key={value} className={interval === value ? "chart-chip active" : "chart-chip"} onClick={() => setInterval(value)}>{value.toUpperCase()}</button>)}</div><div className="chart-control-group terminal-range-controls"><span>DATE RANGE</span>{ranges.map(value => <button key={value} className={range === value ? "chart-chip active" : "chart-chip"} onClick={() => setRange(value)}>{value}</button>)}</div></>}
-        <div className="chart-control-group"><span>ZOOM</span><button className="chart-chip" onClick={() => zoomTimeScale(0.7)} aria-label="Zoom in">＋ Zoom in</button><button className="chart-chip" onClick={() => zoomTimeScale(1.4)} aria-label="Zoom out">－ Zoom out</button><button className="chart-chip" onClick={resetView}>Fit / Reset</button></div>
-        {mode === "candles" && (<div className="chart-control-group"><span>DISPLAY</span><span className="chart-theme-label">APP THEME · {theme.toUpperCase()}</span><button className="chart-chip" onClick={() => chartEngineRef.current?.autoScale()}>Auto scale</button><button className="chart-chip" onClick={setLatest}>Latest</button><button className="chart-chip" onClick={() => void toggleFullscreen()}>Exit full screen</button></div>)}
-      </div>
-      <div className="chart-hover-readout">
-        <strong>{selected?.display_name ?? "NIFTY 50"} · NSE</strong><span>{activeBar ? new Date(activeBar.timestamp).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", dateStyle: "medium", timeStyle: "medium" }) + " IST" : "Move crosshair over the graph"}</span>
-        {mode === "line" ? <span className="hover-exact-value">NIFTY VALUE <b>₹{fmt(activeBar?.close)}</b></span> : <><span>O <b>{fmt(activeBar?.open)}</b></span><span>H <b>{fmt(activeBar?.high)}</b></span><span>L <b>{fmt(activeBar?.low)}</b></span><span>C <b>{fmt(activeBar?.close)}</b></span><span>Vol <b>{fmt(activeBar?.volume, 0)}</b></span></>}
-      </div>
+      <ChartToolbar config={NIFTY_CHART_CONFIG} mode={mode} interval={interval} range={range} theme={theme} placement="top" onModeChange={switchChartMode} onIntervalChange={value => setInterval(value as (typeof intervals)[number])} onRangeChange={setRange} onZoom={zoomTimeScale} onFit={resetView} onAutoScale={() => chartEngineRef.current?.autoScale()} onLatest={setLatest} onFullscreen={() => void toggleFullscreen()} />
+      <ChartHoverReadout instrumentLabel={selected?.display_name ?? NIFTY_CHART_CONFIG.displayName} exchange={selected?.exchange ?? NIFTY_CHART_CONFIG.exchange} mode={mode} bar={activeBar} currencySymbol="₹" />
       {chartLoading && <div className="chart-message">Loading genuine {requestInterval.toUpperCase()} data from DhanHQ…</div>}
       {chartError && !chartLoading && <div className="chart-error" role="alert">{chartError}</div>}
       <ChartEngine ref={chartEngineRef} bars={chartBars} config={NIFTY_CHART_CONFIG} mode={mode} theme={theme} range={range} interval={requestInterval} priceLine={selectedQuote?.last_price != null ? Number(selectedQuote.last_price) : latest?.close != null ? Number(latest.close) : null} onCrosshairMove={setHovered} />
-      <div className={`index-chart-toolbar range-toolbar ${mode === "candles" ? "terminal-range-toolbar-placeholder" : ""}`}>
-        {mode === "line" && <div className="chart-control-group"><span>DATE RANGE</span>{ranges.map(value => <button key={value} className={range === value ? "chart-chip active" : "chart-chip"} onClick={() => setRange(value)}>{value}</button>)}</div>}
-      </div>
+      <ChartToolbar config={NIFTY_CHART_CONFIG} mode={mode} interval={interval} range={range} theme={theme} placement="bottom" onModeChange={switchChartMode} onIntervalChange={value => setInterval(value as (typeof intervals)[number])} onRangeChange={setRange} onZoom={zoomTimeScale} onFit={resetView} onAutoScale={() => chartEngineRef.current?.autoScale()} onLatest={setLatest} onFullscreen={() => void toggleFullscreen()} />
       <div className="chart-navigation-footer"><span>{candles.length.toLocaleString("en-IN")} bars · {requestInterval.toUpperCase()} data · Dhan historical API · IST</span><span>{coverage ? "Coverage: " + coverage : ""}</span><span>{chartUpdated ? `Updated ${chartUpdated.toLocaleTimeString("en-IN")}` : "Not loaded"}</span></div>
     </div>
     {mode === "candles" && <div className="terminal-panel index-candle-table"><div className="panel-heading"><div><span className="eyebrow">RECENT BAR DATA</span><h3>Latest candles</h3></div><span className="muted tiny">Latest 12 returned candles</span></div><div className="table-scroll"><table className="data-table"><thead><tr><th>Time (IST)</th><th>Open</th><th>High</th><th>Low</th><th>Close</th><th>Volume</th></tr></thead><tbody>{candles.slice(-12).reverse().map(c => <tr key={c.timestamp}><td>{new Date(c.timestamp).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })}</td><td>{fmt(c.open)}</td><td>{fmt(c.high)}</td><td>{fmt(c.low)}</td><td className={Number(c.close) >= Number(c.open) ? "up" : "down"}>{fmt(c.close)}</td><td>{fmt(c.volume, 0)}</td></tr>)}{!candles.length && <tr><td colSpan={6} className="empty-cell">No candles returned for this selection.</td></tr>}</tbody></table></div></div>}
