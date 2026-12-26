@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import ChartEngine, { type ChartEngineHandle } from "./ChartEngine";
 import { normalizeChartBars } from "./chartData";
 import type { ChartBar, ChartRange } from "./chartTypes";
+import { NIFTY_CHART_CONFIG } from "./chartConfigurations";
 import { calculateNiftyHeadline, isNseMarketSessionOpen, loadLastCompletedNiftySession, type AppTheme, type DailySessionValue } from "./marketHeadline";
 
 type Quote = { timestamp: string; received_at?: string | null; last_price: string; open?: string | null; high?: string | null; low?: string | null; close?: string | null; cumulative_volume?: number | null };
@@ -10,8 +11,8 @@ type QuoteResponse = { provider_id: string; feed_status: string; accepted_ticks:
 type Candle = { instrument_id: string; interval: string; timestamp: string; open: string; high: string; low: string; close: string; volume: number; source: string };
 type CandleResponse = { instrument_id: string; interval: string; count: number; candles: Candle[]; source_interval?: string; request_batches?: number; available_history_start?: string; available_history_end?: string; requested_history_start?: string; requested_history_end?: string; documented_retention_start?: string; timezone?: string };
 type RangeKey = ChartRange;
-const intervals = ["1m", "3m", "5m", "15m", "25m", "30m", "1h"] as const;
-const ranges: RangeKey[] = ["1D", "1W", "1M", "3M", "6M", "1Y", "3Y", "5Y", "MAX"];
+const intervals = NIFTY_CHART_CONFIG.supportedIntervals;
+const ranges: RangeKey[] = NIFTY_CHART_CONFIG.supportedRanges;
 const fmt = (value: string | number | null | undefined, digits = 2) => value === null || value === undefined || value === "" || !Number.isFinite(Number(value)) ? "—" : Number(value).toLocaleString("en-IN", { minimumFractionDigits: digits, maximumFractionDigits: digits });
 const istDate = (date: Date) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit" }).format(date);
 const ageMs = (q: Quote | null) => q ? Math.max(0, Date.now() - new Date(q.received_at || q.timestamp).getTime()) : null;
@@ -227,7 +228,7 @@ export default function IndexChartWorkspace({ selectedInstrumentId = "NSE:NIFTY:
       </div>
       {chartLoading && <div className="chart-message">Loading genuine {requestInterval.toUpperCase()} data from DhanHQ…</div>}
       {chartError && !chartLoading && <div className="chart-error" role="alert">{chartError}</div>}
-      <ChartEngine ref={chartEngineRef} bars={chartBars} mode={mode} theme={theme} range={range} interval={requestInterval} priceLine={selectedQuote?.last_price != null ? Number(selectedQuote.last_price) : latest?.close != null ? Number(latest.close) : null} onCrosshairMove={setHovered} />
+      <ChartEngine ref={chartEngineRef} bars={chartBars} config={NIFTY_CHART_CONFIG} mode={mode} theme={theme} range={range} interval={requestInterval} priceLine={selectedQuote?.last_price != null ? Number(selectedQuote.last_price) : latest?.close != null ? Number(latest.close) : null} onCrosshairMove={setHovered} />
       <div className={`index-chart-toolbar range-toolbar ${mode === "candles" ? "terminal-range-toolbar-placeholder" : ""}`}>
         {mode === "line" && <div className="chart-control-group"><span>DATE RANGE</span>{ranges.map(value => <button key={value} className={range === value ? "chart-chip active" : "chart-chip"} onClick={() => setRange(value)}>{value}</button>)}</div>}
       </div>
