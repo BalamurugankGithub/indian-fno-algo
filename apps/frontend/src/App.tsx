@@ -118,7 +118,7 @@ export default function App() {
         </>;
       case "market": return niftyChartOpen
         ? <IndexChartWorkspace selectedInstrumentId="NSE:NIFTY:INDEX" onBack={() => setNiftyChartOpen(false)} />
-        : <MarketWatchWorkspace onOpenChart={(instrumentId) => { setSelectedInstrumentId(instrumentId); setNiftyChartOpen(true); }} />;
+        : <MarketWatchWorkspace onOpenChart={() => { setNiftyChartOpen(true); }} />;
       case "options": return <><LiveOptionChain /><OptionContractSelector /></>;
       case "strategy": return <><StrategySignalWorkbench /><ConfluenceStrategyWorkbench /></>;
       case "backtesting": return <><ConfluenceStrategyWorkbench /><ComingSoon title="Dedicated backtesting workspace" description="A unified backtest history, saved runs, comparison reports and export workflow will be added here. Existing strategy workbench backtest controls remain available above." /></>;
