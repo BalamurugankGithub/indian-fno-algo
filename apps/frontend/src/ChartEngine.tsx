@@ -5,7 +5,7 @@ import {
   createChart, CandlestickSeries, LineSeries, BarSeries, ColorType, CrosshairMode,
   type IChartApi, type ISeriesApi, type Time,
 } from "lightweight-charts";
-import type { ChartBar, ChartEngineTheme, ChartMode, ChartRange } from "./chartTypes";
+import type { ChartBar, ChartEngineTheme, ChartInstrumentConfig, ChartMode, ChartRange } from "./chartTypes";
 
 export type ChartEngineHandle = {
   zoomTimeScale: (factor: number) => void;
@@ -18,13 +18,12 @@ export type ChartEngineHandle = {
 
 type Props = {
   bars: ChartBar[];
+  config: ChartInstrumentConfig;
   mode: ChartMode;
   theme: ChartEngineTheme;
   range: ChartRange;
   interval: string;
   priceLine?: number | null;
-  pricePrecision?: number;
-  minMove?: number;
   onCrosshairMove?: (bar: ChartBar | null) => void;
 };
 
@@ -35,7 +34,7 @@ const paletteFor = (theme: ChartEngineTheme) => theme === "light"
     : { background: "#0b1421", text: "#9aabc2", grid: "#1d2a3a", border: "#2b3a4d", crosshair: "#8ca0b8", label: "#30445d" };
 
 const ChartEngine = forwardRef<ChartEngineHandle, Props>(function ChartEngine({
-  bars, mode, theme, range, interval, priceLine, pricePrecision = 2, minMove = 0.05, onCrosshairMove,
+  bars, config, mode, theme, range, interval, priceLine, onCrosshairMove,
 }, ref) {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const chartRef = useRef<IChartApi | null>(null);
@@ -99,7 +98,7 @@ const ChartEngine = forwardRef<ChartEngineHandle, Props>(function ChartEngine({
         borderColor: palette.border, timeVisible: true, secondsVisible: false, rightOffset: 8, barSpacing: 9, minBarSpacing: 0.1,
         tickMarkFormatter: (time: Time) => {
           const value = new Date(Number(time) * 1000);
-          if (range === "1D") return value.toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit" });
+          if (range === "1D") return value.toLocaleTimeString("en-IN", { timeZone: config.timezone, hour: "2-digit", minute: "2-digit" });
           if (range === "1W") return value.toLocaleString("en-IN", { timeZone: "Asia/Kolkata", weekday: "short", hour: "2-digit", minute: "2-digit" });
           if (["1M", "3M"].includes(range)) return value.toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short" });
           if (["6M", "1Y"].includes(range)) return value.toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short", year: "2-digit" });
@@ -160,13 +159,13 @@ const ChartEngine = forwardRef<ChartEngineHandle, Props>(function ChartEngine({
     const chart = chartRef.current;
     if (!chart) return;
     chart.timeScale().applyOptions({ timeVisible: interval !== "1d" && (range === "1D" || range === "1W") });
-  }, [range, interval, theme]);
+  }, [range, interval, theme, config.timezone]);
 
   useEffect(() => {
     const chart = chartRef.current;
     if (!chart) return;
     if (seriesRef.current) { chart.removeSeries(seriesRef.current); seriesRef.current = null; }
-    const common = { priceLineVisible: true, lastValueVisible: true, priceFormat: { type: "price" as const, precision: pricePrecision, minMove } };
+    const common = { priceLineVisible: true, lastValueVisible: true, priceFormat: { type: "price" as const, precision: config.priceFormat.precision, minMove: config.priceFormat.minMove } };
     if (mode === "candles") {
       seriesRef.current = chart.addSeries(CandlestickSeries, { ...common, upColor: "#26a69a", downColor: "#ef5350", borderUpColor: "#26a69a", borderDownColor: "#ef5350", wickUpColor: "#26a69a", wickDownColor: "#ef5350" });
     } else if (mode === "ohlc") {
@@ -189,7 +188,7 @@ const ChartEngine = forwardRef<ChartEngineHandle, Props>(function ChartEngine({
     };
     chart.subscribeCrosshairMove(crosshair);
     return () => chart.unsubscribeCrosshairMove(crosshair);
-  }, [bars, mode, theme, pricePrecision, minMove]);
+  }, [bars, mode, theme, config]);
 
   useEffect(() => {
     const series = seriesRef.current;
