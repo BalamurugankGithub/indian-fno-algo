@@ -183,10 +183,42 @@ export default function IndexChartWorkspace({ selectedInstrumentId = "NSE:NIFTY:
       timeScale: { borderColor: isLight ? "#d9e0e8" : "#2b3a4d", timeVisible: true, secondsVisible: false, rightOffset: 8, barSpacing: 9, minBarSpacing: 0.1, tickMarkFormatter: (time: any) => { const v = displayRef.current; const date = new Date(Number(time) * 1000); if (v.range === "1D") return date.toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit" }); if (v.range === "1W") return date.toLocaleString("en-IN", { timeZone: "Asia/Kolkata", weekday: "short", hour: "2-digit", minute: "2-digit" }); if (["1M", "3M"].includes(v.range)) return date.toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short" }); if (["6M", "1Y"].includes(v.range)) return date.toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short", year: "2-digit" }); return date.toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", month: "short", year: "2-digit" }); } },
       localization: { locale: "en-IN", timeFormatter: (time: any) => new Date(Number(time) * 1000).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", dateStyle: "medium", timeStyle: "medium" }) },
       crosshair: { mode: CrosshairMode.Normal, vertLine: { color: isLight ? "#667085" : "#8ca0b8", width: 1, style: 2, labelBackgroundColor: isLight ? "#344054" : "#30445d" }, horzLine: { color: isLight ? "#667085" : "#8ca0b8", width: 1, style: 2, labelVisible: true, labelBackgroundColor: isLight ? "#344054" : "#30445d" } },
-      handleScroll: { mouseWheel: true, pressedMouseMove: true, horzTouchDrag: true, vertTouchDrag: false },
-      handleScale: { axisPressedMouseMove: true, mouseWheel: true, pinch: true },
+      // Keep axis gestures independent: dragging the right axis adjusts price,
+      // while dragging the bottom axis adjusts time. Wheel handling is routed
+      // explicitly below instead of letting the chart-wide wheel handler alter
+      // the time scale while the pointer is over the price axis.
+      handleScroll: { mouseWheel: false, pressedMouseMove: true, horzTouchDrag: true, vertTouchDrag: false },
+      handleScale: { axisPressedMouseMove: { time: true, price: true }, mouseWheel: false, pinch: true },
     });
     chartRef.current = chart;
+    const routeAxisWheel = (event: WheelEvent) => {
+      const host = chartHost.current;
+      if (!host) return;
+      const rect = host.getBoundingClientRect();
+      const overRightPriceAxis = event.clientX >= rect.right - 90 && event.clientY < rect.bottom - 38;
+      const overBottomTimeAxis = event.clientY >= rect.bottom - 38 && event.clientX < rect.right - 90;
+      const factor = Math.exp(Math.max(-2, Math.min(2, event.deltaY * 0.0015)));
+      if (overRightPriceAxis) {
+        const priceScale = chart.priceScale("right");
+        const visible = priceScale.getVisibleRange();
+        if (!visible) return;
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        const center = (visible.from + visible.to) / 2;
+        const halfSpan = Math.max(0.000001, (visible.to - visible.from) * factor / 2);
+        priceScale.setVisibleRange({ from: center - halfSpan, to: center + halfSpan });
+      } else if (overBottomTimeAxis) {
+        const timeScale = chart.timeScale();
+        const visible = timeScale.getVisibleLogicalRange();
+        if (!visible) return;
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        const center = (visible.from + visible.to) / 2;
+        const halfSpan = Math.max(0.5, (visible.to - visible.from) * factor / 2);
+        timeScale.setVisibleLogicalRange({ from: center - halfSpan, to: center + halfSpan });
+      }
+    };
+    chartHost.current.addEventListener("wheel", routeAxisWheel, { capture: true, passive: false });
     const resizeChart = () => {
       const host = chartHost.current;
       const activeChart = chartRef.current;
@@ -203,6 +235,7 @@ export default function IndexChartWorkspace({ selectedInstrumentId = "NSE:NIFTY:
     window.requestAnimationFrame(resizeChart);
     return () => {
       observer.disconnect();
+      chartHost.current?.removeEventListener("wheel", routeAxisWheel, true);
       document.removeEventListener("fullscreenchange", onFullscreenChange);
       window.removeEventListener("resize", resizeChart);
       chart.remove(); chartRef.current = null; seriesRef.current = null;
