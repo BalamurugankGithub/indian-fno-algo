@@ -118,7 +118,7 @@ export default function App() {
           <section className="terminal-panel safety-panel"><span className="eyebrow">SAFETY BOUNDARY</span><strong>Research and simulation only</strong><p>Real market data may be consumed when the Dhan feed is verified and connected. Paper orders are simulated. Live broker order execution remains disabled.</p></section>
         </>;
       case "market": return niftyChartOpen
-        ? <IndexChartWorkspace selectedInstrumentId={selectedInstrumentId} onInstrumentChange={setSelectedInstrumentId} onBack={() => setNiftyChartOpen(false)} />
+        ? <IndexChartWorkspace selectedInstrumentId={selectedInstrumentId} onBack={() => setNiftyChartOpen(false)} />
         : <MarketWatchWorkspace onOpenChart={(instrumentId) => { setSelectedInstrumentId(instrumentId); setNiftyChartOpen(true); }} />;
       case "options": return <><LiveOptionChain /><OptionContractSelector /></>;
       case "strategy": return <><StrategySignalWorkbench /><ConfluenceStrategyWorkbench /></>;
