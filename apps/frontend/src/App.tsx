@@ -25,7 +25,6 @@ type Universe = { schema_version: number; underlyings: Underlying[] };
 const navigation = [
   { id: "dashboard", label: "Dashboard", icon: "▦", group: "WORKSPACE" },
   { id: "market", label: "Market Watch", icon: "◷", group: "WORKSPACE" },
-  { id: "terminal", label: "Trading Terminal", icon: "⌁", group: "WORKSPACE" },
   { id: "options", label: "Option Chain", icon: "⌁", group: "WORKSPACE" },
   { id: "strategy", label: "Strategy Builder", icon: "◇", group: "RESEARCH" },
   { id: "backtesting", label: "Backtesting", icon: "↗", group: "RESEARCH" },
@@ -68,6 +67,7 @@ export default function App() {
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
   const [activePage, setActivePage] = useState<PageId>("dashboard");
   const [selectedInstrumentId, setSelectedInstrumentId] = useState("NSE:NIFTY:INDEX");
+  const [niftyChartOpen, setNiftyChartOpen] = useState(false);
 
   const refresh = useCallback(async () => {
     setLoading(true);
@@ -117,8 +117,9 @@ export default function App() {
           </section>
           <section className="terminal-panel safety-panel"><span className="eyebrow">SAFETY BOUNDARY</span><strong>Research and simulation only</strong><p>Real market data may be consumed when the Dhan feed is verified and connected. Paper orders are simulated. Live broker order execution remains disabled.</p></section>
         </>;
-      case "market": return <MarketWatchWorkspace onOpenTerminal={(instrumentId) => { setSelectedInstrumentId(instrumentId); setActivePage("terminal"); }} />;
-      case "terminal": return <IndexChartWorkspace selectedInstrumentId={selectedInstrumentId} onInstrumentChange={setSelectedInstrumentId} />;
+      case "market": return niftyChartOpen
+        ? <IndexChartWorkspace selectedInstrumentId={selectedInstrumentId} onInstrumentChange={setSelectedInstrumentId} onBack={() => setNiftyChartOpen(false)} />
+        : <MarketWatchWorkspace onOpenChart={(instrumentId) => { setSelectedInstrumentId(instrumentId); setNiftyChartOpen(true); }} />;
       case "options": return <><LiveOptionChain /><OptionContractSelector /></>;
       case "strategy": return <><StrategySignalWorkbench /><ConfluenceStrategyWorkbench /></>;
       case "backtesting": return <><ConfluenceStrategyWorkbench /><ComingSoon title="Dedicated backtesting workspace" description="A unified backtest history, saved runs, comparison reports and export workflow will be added here. Existing strategy workbench backtest controls remain available above." /></>;
