@@ -32,19 +32,23 @@ async function getJson<T>(url: string): Promise<T> {
 
 function rangeStart(range: RangeKey, interval: string, today: Date): string {
   if (range === "MAX" && interval === "1d") return "1990-07-03";
-  if (range === "MAX") { const d = new Date(today); d.setFullYear(d.getFullYear() - 5); return istDate(d); }
-  const d = new Date(today);
-  if (range === "1W" || range === "1D") d.setDate(d.getDate() - 7);
+  const todayIst = istDate(today);
+  const [year, month, day] = todayIst.split("-").map(Number);
+  // Perform calendar arithmetic in UTC using the IST calendar date. This avoids
+  // browser-machine timezone/DST differences shifting a requested range by a day.
+  const d = new Date(Date.UTC(year, month - 1, day));
+  if (range === "MAX") d.setUTCFullYear(d.getUTCFullYear() - 5);
+  else if (range === "1W" || range === "1D") d.setUTCDate(d.getUTCDate() - 7);
   else {
     const months: Record<string, number> = { "1M": 1, "3M": 3, "6M": 6, "1Y": 12, "3Y": 36, "5Y": 60 };
     const amount = months[range] ?? 1;
-    const day = d.getDate();
-    d.setDate(1);
-    d.setMonth(d.getMonth() - amount);
-    const lastDay = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
-    d.setDate(Math.min(day, lastDay));
+    const originalDay = d.getUTCDate();
+    d.setUTCDate(1);
+    d.setUTCMonth(d.getUTCMonth() - amount);
+    const lastDay = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0)).getUTCDate();
+    d.setUTCDate(Math.min(originalDay, lastDay));
   }
-  return istDate(d);
+  return d.toISOString().slice(0, 10);
 }
 function toIsoIst(date: string, end = false) {
   return new Date(`${date}T${end ? "23:59:59" : "00:00:00"}+05:30`).toISOString();
@@ -111,7 +115,7 @@ export default function IndexChartWorkspace({ selectedInstrumentId = "NSE:NIFTY:
       const today = new Date();
       let from = rangeStart(range, requestInterval, today);
       const to = istDate(today);
-      if (range === "1D") from = istDate(new Date(today.getTime() - 7 * 86400000));
+      if (range === "1D") from = rangeStart("1D", requestInterval, today);
       const params = new URLSearchParams({
         instrument_id: instrumentId, interval: requestInterval,
         start: toIsoIst(from), end: toIsoIst(to, true),
@@ -128,12 +132,14 @@ export default function IndexChartWorkspace({ selectedInstrumentId = "NSE:NIFTY:
         next = next.filter(c => istDate(new Date(c.timestamp)) === lastDate);
       }
       setCandles(next);
-      const coverageStart = result.available_history_start ? new Date(result.available_history_start).toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata" }) : "";
-      const coverageEnd = result.available_history_end ? new Date(result.available_history_end).toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata" }) : "";
+      const displayedStart = next.length ? new Date(next[0].timestamp).toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata" }) : "";
+      const displayedEnd = next.length ? new Date(next[next.length - 1].timestamp).toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata" }) : "";
+      const providerStart = result.available_history_start ? new Date(result.available_history_start).toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata" }) : "";
+      const providerEnd = result.available_history_end ? new Date(result.available_history_end).toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata" }) : "";
       const requestedStart = result.requested_history_start ? new Date(result.requested_history_start).toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata" }) : from;
       const requestedEnd = result.requested_history_end ? new Date(result.requested_history_end).toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata" }) : to;
-      setCoverage(coverageStart && coverageEnd
-        ? "Returned " + coverageStart + " – " + coverageEnd + " · requested " + requestedStart + " – " + requestedEnd + " · " + result.request_batches + " batches"
+      setCoverage(next.length
+        ? "Displayed " + displayedStart + " – " + displayedEnd + (providerStart && providerEnd && (providerStart !== displayedStart || providerEnd !== displayedEnd) ? " · API returned " + providerStart + " – " + providerEnd : "") + " · requested " + requestedStart + " – " + requestedEnd + " · " + (result.request_batches ?? 1) + " batches"
         : "Requested " + requestedStart + " – " + requestedEnd + " · no candles returned");
       setChartUpdated(new Date());
       if (!next.length) setChartError("Dhan returned no historical candles for this selection. The API may not retain this interval/date range for your account. No substitute timeframe or sample prices are displayed.");
@@ -207,34 +213,26 @@ export default function IndexChartWorkspace({ selectedInstrumentId = "NSE:NIFTY:
       seriesRef.current = chart.addSeries(LineSeries, { ...common, color: "#3b9eff", lineWidth: 2, crosshairMarkerVisible: true });
     }
     const current = seriesRef.current;
-    const visibleRange = chart.timeScale().getVisibleRange();
     const chartData = candles.map(c => {
       const time = Math.floor(new Date(c.timestamp).getTime() / 1000);
       if (mode === "line") return { time, value: Number(c.close) };
       return { time, open: Number(c.open), high: Number(c.high), low: Number(c.low), close: Number(c.close) };
     });
+    // Always render the complete candle array supplied to this series. Do not
+    // reuse a previous range's time viewport after a range/timeframe selection.
     current.setData(chartData);
     if (lastPriceLineRef.current) {
       try { current.removePriceLine(lastPriceLineRef.current); } catch { /* previous series was removed */ }
       lastPriceLineRef.current = null;
     }
-    // A range/timeframe change clears candles before the new response arrives.
-    // Do not consume the fit-content request while the series is empty: doing so
-    // preserves the previous (often very recent) viewport when older data arrives.
+    // An empty interim series must not consume the fit request. Once the
+    // selected range's candles arrive, fitContent displays the entire returned
+    // dataset instead of retaining a stale viewport from the previous range.
     if (candles.length === 0) {
       shouldFitContentRef.current = true;
-    } else if (shouldFitContentRef.current || !visibleRange) {
-      // fitContent alone can retain a stale time-scale window in some update
-      // sequences. Explicitly set the logical window to the full new dataset
-      // so 1D, multi-month and ALL selections all show their returned candles.
+    } else if (shouldFitContentRef.current) {
       chart.timeScale().fitContent();
-      chart.timeScale().setVisibleLogicalRange({
-        from: 0,
-        to: Math.max(1, chartData.length),
-      });
       shouldFitContentRef.current = false;
-    } else {
-      try { chart.timeScale().setVisibleRange(visibleRange); } catch { /* preserve prior viewport when possible */ }
     }
     const crosshair = (param: any) => {
       if (!param?.time || !param.seriesData) { setHovered(null); return; }
