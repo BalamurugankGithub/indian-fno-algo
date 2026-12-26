@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   createChart, CandlestickSeries, LineSeries, ColorType, CrosshairMode,
 } from "lightweight-charts";
+import { calculateNiftyHeadline, isNseMarketSessionOpen, loadLastCompletedNiftySession, type AppTheme, type DailySessionValue } from "./marketHeadline";
 
 type Quote = { timestamp: string; received_at?: string | null; last_price: string; open?: string | null; high?: string | null; low?: string | null; close?: string | null; cumulative_volume?: number | null };
 type IndexQuote = { instrument_id: string; symbol: string; display_name: string; exchange: string; quote: Quote | null };
@@ -78,7 +79,6 @@ export default function IndexChartWorkspace({ selectedInstrumentId = "NSE:NIFTY:
   const [chartUpdated, setChartUpdated] = useState<Date | null>(null);
   const [coverage, setCoverage] = useState("");
   const [refreshing, setRefreshing] = useState(false);
-  const [theme, setTheme] = useState<"dark" | "light">("dark");
   const chartHost = useRef<HTMLDivElement | null>(null);
   const chartRef = useRef<any>(null);
   const seriesRef = useRef<any>(null);
@@ -200,7 +200,7 @@ export default function IndexChartWorkspace({ selectedInstrumentId = "NSE:NIFTY:
       rightPriceScale: { borderColor: palette.border, autoScale: true, scaleMargins: { top: 0.12, bottom: 0.12 } },
       timeScale: { borderColor: palette.border, timeVisible: true, secondsVisible: false, rightOffset: 8, barSpacing: 9, minBarSpacing: 0.1, tickMarkFormatter: (time: any) => { const v = displayRef.current; const date = new Date(Number(time) * 1000); if (v.range === "1D") return date.toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit" }); if (v.range === "1W") return date.toLocaleString("en-IN", { timeZone: "Asia/Kolkata", weekday: "short", hour: "2-digit", minute: "2-digit" }); if (["1M", "3M"].includes(v.range)) return date.toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short" }); if (["6M", "1Y"].includes(v.range)) return date.toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short", year: "2-digit" }); return date.toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", month: "short", year: "2-digit" }); } },
       localization: { locale: "en-IN", timeFormatter: (time: any) => new Date(Number(time) * 1000).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", dateStyle: "medium", timeStyle: "medium" }) },
-      crosshair: { mode: CrosshairMode.Normal, vertLine: { color: palette.crosshair, width: 1, style: 2, labelBackgroundColor: palette.label }, horzLine: { color: isLight ? "#667085" : "#8ca0b8", width: 1, style: 2, labelVisible: true, labelBackgroundColor: palette.label } },
+      crosshair: { mode: CrosshairMode.Normal, vertLine: { color: palette.crosshair, width: 1, style: 2, labelBackgroundColor: palette.label }, horzLine: { color: palette.crosshair, width: 1, style: 2, labelVisible: true, labelBackgroundColor: palette.label } },
       // Keep axis gestures independent: dragging the right axis adjusts price,
       // while dragging the bottom axis adjusts time. Wheel handling is routed
       // explicitly below instead of letting the chart-wide wheel handler alter
