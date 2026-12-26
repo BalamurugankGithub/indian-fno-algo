@@ -10,7 +10,7 @@ type Candle = { instrument_id: string; interval: string; timestamp: string; open
 type CandleResponse = { instrument_id: string; interval: string; count: number; candles: Candle[]; source_interval?: string; request_batches?: number; available_history_start?: string; available_history_end?: string; requested_history_start?: string; requested_history_end?: string; documented_retention_start?: string; timezone?: string };
 type ChartMode = "candles" | "line" | "bars";
 type RangeKey = "1D" | "1W" | "1M" | "3M" | "6M" | "1Y" | "3Y" | "5Y" | "ALL" | "CUSTOM";
-const intervals = ["1m", "3m", "5m", "15m", "30m", "1h", "1d", "1w", "1M"] as const;
+const intervals = ["1m", "3m", "5m", "15m", "30m", "1h"] as const;
 const ranges: RangeKey[] = ["1D", "1W", "1M", "3M", "6M", "1Y", "3Y", "5Y", "ALL", "CUSTOM"];
 const fmt = (value: string | number | null | undefined, digits = 2) => value === null || value === undefined || value === "" || !Number.isFinite(Number(value)) ? "—" : Number(value).toLocaleString("en-IN", { minimumFractionDigits: digits, maximumFractionDigits: digits });
 const istDate = (date: Date) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit" }).format(date);
@@ -49,9 +49,9 @@ function toIsoIst(date: string, end = false) {
   return new Date(`${date}T${end ? "23:59:59" : "00:00:00"}+05:30`).toISOString();
 }
 
-export default function IndexChartWorkspace() {
+export default function IndexChartWorkspace({ selectedInstrumentId = "NSE:NIFTY:INDEX", onInstrumentChange }: { selectedInstrumentId?: string; onInstrumentChange?: (instrumentId: string) => void }) {
   const [quotes, setQuotes] = useState<QuoteResponse | null>(null);
-  const [selectedId, setSelectedId] = useState("NSE:NIFTY:INDEX");
+  const [selectedId, setSelectedId] = useState(selectedInstrumentId);
   const [interval, setInterval] = useState<(typeof intervals)[number]>("5m");
   const [mode, setMode] = useState<ChartMode>("candles");
   const [range, setRange] = useState<RangeKey>("1W");
@@ -93,6 +93,8 @@ export default function IndexChartWorkspace() {
   const headlinePrice = hovered ? hovered.close : selectedQuote?.last_price ?? latest?.close;
   const headlineChange = hovered ? barChange : liveChange ?? barChange;
   const headlineChangePct = hovered ? barChangePct : liveChange !== null && selectedQuote?.close ? liveChange / Number(selectedQuote.close) * 100 : barChangePct;
+
+  useEffect(() => { setSelectedId(selectedInstrumentId); }, [selectedInstrumentId]);
 
   const refreshQuotes = useCallback(async () => {
     try { setQuotes(await getJson<QuoteResponse>("/api/v1/market-data/quotes")); setQuoteError(""); }
@@ -363,7 +365,7 @@ export default function IndexChartWorkspace() {
 
   return <section className="index-terminal-workspace">
     <div className="index-workspace-heading">
-      <div><span className="eyebrow">NSE · INDEX MARKET WATCH</span><h2>Indices</h2><p className="muted small">Select NIFTY 50 or BANKNIFTY to inspect genuine DhanHQ historical prices.</p></div>
+      <div><span className="eyebrow">FULL CHARTING WORKSPACE</span><h2>Trading Terminal</h2><p className="muted small">Choose a candle timeframe independently from the historical date range. Hover any candle for its OHLCV values.</p></div>
       <div className="index-feed-meta"><span className={quotes?.feed_status === "CONNECTED" ? "feed-state connected" : "feed-state"}><i />{quotes?.feed_status?.replace(/_/g, " ") ?? "CHECKING FEED"}</span><button className="refresh-button" onClick={() => void onRefresh()} disabled={refreshing}>{refreshing ? "Refreshing…" : "Refresh"}</button></div>
     </div>
     {quoteError && <div className="notice" role="alert">{quoteError}</div>}
@@ -373,7 +375,7 @@ export default function IndexChartWorkspace() {
       const shownPrice = q?.last_price ?? historicalFallback;
       const diff = q?.close && Number(q.close) > 0 ? Number(q.last_price) - Number(q.close) : null;
       const pct = diff !== null ? diff / Number(q?.close) * 100 : null;
-      return <button type="button" key={item.instrument_id} onClick={() => setSelectedId(item.instrument_id)} className={`terminal-panel index-quote-card ${instrumentId === item.instrument_id ? "selected" : ""}`} aria-pressed={instrumentId === item.instrument_id}>
+      return <button type="button" key={item.instrument_id} onClick={() => { setSelectedId(item.instrument_id); onInstrumentChange?.(item.instrument_id); }} className={`terminal-panel index-quote-card ${instrumentId === item.instrument_id ? "selected" : ""}`} aria-pressed={instrumentId === item.instrument_id}>
         <span className="index-quote-top"><span><span className="eyebrow">{item.exchange} INDEX</span><strong>{item.display_name || item.symbol}</strong></span><span className={isLive ? "quote-state live" : "quote-state"}><i />{isLive ? "LIVE" : q ? "STALE" : historicalFallback ? "LAST CLOSE" : "NO TICK"}</span></span>
         <span className="index-quote-price">{shownPrice !== null && shownPrice !== undefined ? `₹${fmt(shownPrice)}` : "—"}</span>
         <span className={diff !== null && diff >= 0 ? "live-change up" : "live-change down"}>{diff === null ? "Change unavailable" : `${diff >= 0 ? "+" : ""}${fmt(diff)} (${pct! >= 0 ? "+" : ""}${fmt(pct!)}%)`}</span>
