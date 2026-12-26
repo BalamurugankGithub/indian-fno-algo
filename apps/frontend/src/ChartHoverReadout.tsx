@@ -1,14 +1,14 @@
 import type { ChartBar, ChartMode } from "./chartTypes";
 
-type Props = { instrumentLabel: string; exchange: string; mode: ChartMode; bar: ChartBar | null; currencySymbol?: string };
+type Props = { instrumentLabel: string; exchange: string; mode: ChartMode; bar: ChartBar | null; currencySymbol?: string; timezone?: string };
 
 const fmt = (value: number | undefined, digits = 2) =>
   value === undefined || !Number.isFinite(value) ? "—" :
     value.toLocaleString("en-IN", { minimumFractionDigits: digits, maximumFractionDigits: digits });
 
-export default function ChartHoverReadout({ instrumentLabel, exchange, mode, bar, currencySymbol = "₹" }: Props) {
+export default function ChartHoverReadout({ instrumentLabel, exchange, mode, bar, currencySymbol = "₹", timezone = "Asia/Kolkata" }: Props) {
   const time = bar
-    ? new Date(bar.timestamp).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", dateStyle: "medium", timeStyle: "medium" }) + " IST"
+    ? new Date(bar.timestamp).toLocaleString("en-IN", { timeZone: timezone, dateStyle: "medium", timeStyle: "medium" }) + " IST"
     : "Move crosshair over the graph";
   return <div className="chart-hover-readout">
     <strong>{instrumentLabel} · {exchange}</strong><span>{time}</span>
