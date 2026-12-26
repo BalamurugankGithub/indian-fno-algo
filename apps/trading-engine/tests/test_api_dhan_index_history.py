@@ -102,3 +102,76 @@ def test_dhan_index_history_requires_verified_mapping(monkeypatch):
         })
     assert response.status_code == 409
     assert "operator-verified" in response.json()["detail"]
+
+
+
+def test_dhan_daily_history_splits_long_ranges_into_ninety_day_windows(monkeypatch):
+    ist = ZoneInfo("Asia/Kolkata")
+    today = datetime.now(ist).date()
+    stamp = int(datetime.combine(today, time(9, 15), tzinfo=ist).timestamp())
+    calls = []
+
+    class FakeResponse:
+        status_code = 200
+        headers = {}
+
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return {"status": "success", "data": {
+                "timestamp": [stamp], "open": [25000], "high": [25020],
+                "low": [24990], "close": [25010], "volume": [0],
+            }}
+
+    class FakeAsyncClient:
+        def __init__(self, **kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return False
+
+        async def post(self, url, headers, json):
+            calls.append((url, headers, json))
+            return FakeResponse()
+
+    monkeypatch.setattr(
+        "app.main.get_enabled_underlyings",
+        lambda: [SimpleNamespace(exchange="NSE", symbol="NIFTY", display_name="NIFTY 50")],
+    )
+    monkeypatch.setattr(
+        "app.main.DhanSettings.from_env",
+        lambda: SimpleNamespace(enabled=False, data_api_subscribed=True, client_id=None, access_token="test-token", auto_start=False),
+    )
+    monkeypatch.setattr(
+        "app.main.ProviderInstrumentMappingRepository",
+        lambda: SimpleNamespace(list_for_instrument=lambda instrument_id: [{
+            "provider_id": "DHAN", "exchange_segment": "IDX_I",
+            "provider_security_id": "13", "is_active": True,
+            "verified_at": "2026-12-25T00:00:00Z",
+        }]),
+    )
+    monkeypatch.setattr("app.main.httpx.AsyncClient", FakeAsyncClient)
+
+    start = datetime.combine(today - timedelta(days=370), time(0), tzinfo=ist)
+    end = datetime.combine(today + timedelta(days=1), time(0), tzinfo=ist)
+    with TestClient(app) as client:
+        response = client.get("/api/v1/market-data/history", params={
+            "instrument_id": "NSE:NIFTY:INDEX", "interval": "1d",
+            "start": start.isoformat(), "end": end.isoformat(),
+        })
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["source_interval"] == "1d"
+    assert body["request_batches"] == len(calls)
+    assert len(calls) >= 5
+    for _, _, payload in calls:
+        first = datetime.fromisoformat(payload["fromDate"]).date()
+        exclusive_end = datetime.fromisoformat(payload["toDate"]).date()
+        assert 0 < (exclusive_end - first).days <= 90
+    for previous, current in zip(calls, calls[1:]):
+        assert previous[2]["toDate"] == current[2]["fromDate"]
