@@ -24,6 +24,7 @@ type Props = {
   range: ChartRange;
   interval: string;
   priceLine?: number | null;
+  priceLineTitle?: string;
   onCrosshairMove?: (bar: ChartBar | null) => void;
 };
 
@@ -34,7 +35,7 @@ const paletteFor = (theme: ChartEngineTheme) => theme === "light"
     : { background: "#0b1421", text: "#9aabc2", grid: "#1d2a3a", border: "#2b3a4d", crosshair: "#8ca0b8", label: "#30445d" };
 
 const ChartEngine = forwardRef<ChartEngineHandle, Props>(function ChartEngine({
-  bars, config, mode, theme, range, interval, priceLine, onCrosshairMove,
+  bars, config, mode, theme, range, interval, priceLine, priceLineTitle = "LTP", onCrosshairMove,
 }, ref) {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const chartRef = useRef<IChartApi | null>(null);
@@ -63,7 +64,7 @@ const ChartEngine = forwardRef<ChartEngineHandle, Props>(function ChartEngine({
   };
 
   const toggleFullscreen = async () => {
-    const panel = hostRef.current?.closest(".index-chart-panel");
+    const panel = hostRef.current?.closest(".index-chart-panel, .market-chart-panel");
     if (!panel) return;
     if (document.fullscreenElement) await document.exitFullscreen();
     else await panel.requestFullscreen({ navigationUI: "hide" });
@@ -200,9 +201,9 @@ const ChartEngine = forwardRef<ChartEngineHandle, Props>(function ChartEngine({
       priceLineRef.current = null;
     }
     if (priceLine !== null && priceLine !== undefined && Number.isFinite(priceLine)) {
-      priceLineRef.current = series.createPriceLine({ price: priceLine, color: "#e3b341", lineWidth: 1, lineStyle: 2, axisLabelVisible: true, title: "LTP" });
+      priceLineRef.current = series.createPriceLine({ price: priceLine, color: "#e3b341", lineWidth: 1, lineStyle: 2, axisLabelVisible: true, title: priceLineTitle });
     }
-  }, [priceLine, mode, theme]);
+  }, [priceLine, priceLineTitle, mode, theme]);
 
   return <div className={`market-chart-canvas index-chart-canvas ${theme}`} ref={hostRef} />;
 });
