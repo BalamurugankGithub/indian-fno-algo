@@ -3,7 +3,7 @@ import {
 } from "react";
 import {
   createChart, CandlestickSeries, LineSeries, BarSeries, ColorType, CrosshairMode,
-  type IChartApi, type ISeriesApi, type Time,
+  type IChartApi, type Time,
 } from "lightweight-charts";
 import type { ChartBar, ChartEngineTheme, ChartInstrumentConfig, ChartMode, ChartRange } from "./chartTypes";
 
@@ -38,7 +38,7 @@ const ChartEngine = forwardRef<ChartEngineHandle, Props>(function ChartEngine({
 }, ref) {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const chartRef = useRef<IChartApi | null>(null);
-  const seriesRef = useRef<ISeriesApi<"Candlestick" | "Line" | "Bar"> | null>(null);
+  const seriesRef = useRef<any>(null);
   const priceLineRef = useRef<any>(null);
   const barsRef = useRef(bars);
   const callbackRef = useRef(onCrosshairMove);
@@ -57,7 +57,7 @@ const ChartEngine = forwardRef<ChartEngineHandle, Props>(function ChartEngine({
   };
 
   const enterFullscreen = async () => {
-    const panel = hostRef.current?.closest(".index-chart-panel");
+    const panel = hostRef.current?.closest(".index-chart-panel, .market-chart-panel");
     if (panel && !document.fullscreenElement) await panel.requestFullscreen({ navigationUI: "hide" });
     window.requestAnimationFrame(resize);
   };
@@ -204,7 +204,7 @@ const ChartEngine = forwardRef<ChartEngineHandle, Props>(function ChartEngine({
     }
   }, [priceLine, mode, theme]);
 
-  return <div className={`index-chart-canvas ${theme}`} ref={hostRef} />;
+  return <div className={`market-chart-canvas index-chart-canvas ${theme}`} ref={hostRef} />;
 });
 
 export default ChartEngine;
