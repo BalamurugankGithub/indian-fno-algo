@@ -7,6 +7,7 @@ import StrategySignalWorkbench from "./StrategySignalWorkbench";
 import ConfluenceStrategyWorkbench from "./ConfluenceStrategyWorkbench";
 import OptionContractSelector from "./OptionContractSelector";
 import DhanIndexMappingReview from "./DhanIndexMappingReview";
+import type { AppTheme } from "./marketHeadline";
 
 type Health = { status: string; service: string; mode?: string };
 type Provider = {
@@ -67,6 +68,14 @@ export default function App() {
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
   const [activePage, setActivePage] = useState<PageId>("dashboard");
   const [niftyChartOpen, setNiftyChartOpen] = useState(false);
+  const [theme, setTheme] = useState<AppTheme>(() => {
+    const saved = window.localStorage.getItem("indian-fno-theme");
+    return saved === "light" || saved === "midnight" ? saved : "dark";
+  });
+
+  useEffect(() => {
+    window.localStorage.setItem("indian-fno-theme", theme);
+  }, [theme]);
 
   const refresh = useCallback(async () => {
     setLoading(true);
@@ -117,7 +126,7 @@ export default function App() {
           <section className="terminal-panel safety-panel"><span className="eyebrow">SAFETY BOUNDARY</span><strong>Research and simulation only</strong><p>Real market data may be consumed when the Dhan feed is verified and connected. Paper orders are simulated. Live broker order execution remains disabled.</p></section>
         </>;
       case "market": return niftyChartOpen
-        ? <IndexChartWorkspace selectedInstrumentId="NSE:NIFTY:INDEX" onBack={() => setNiftyChartOpen(false)} />
+        ? <IndexChartWorkspace selectedInstrumentId="NSE:NIFTY:INDEX" theme={theme} onBack={() => setNiftyChartOpen(false)} />
         : <MarketWatchWorkspace onOpenChart={() => { setNiftyChartOpen(true); }} />;
       case "options": return <><LiveOptionChain /><OptionContractSelector /></>;
       case "strategy": return <><StrategySignalWorkbench /><ConfluenceStrategyWorkbench /></>;
@@ -128,15 +137,15 @@ export default function App() {
       case "risk": return <ComingSoon title="Risk management" description="Central risk limits for daily loss, trade count, position sizing, per-trade exposure and paper-trading kill switch." />;
       case "contracts": return <><DhanIndexMappingReview /><OptionContractSelector /><ComingSoon title="Instrument and contract administration" description="Underlying registry, expiry lifecycle, lot-size and tick-size validation, and verified provider mappings." /></>;
       case "broker": return <ComingSoon title="Broker & market data" description="Dhan authentication readiness, subscription state, WebSocket health, accepted ticks, reconnects and last-message timestamps. No credentials are displayed here." />;
-      case "settings": return <ComingSoon title="Settings & system monitoring" description="Application preferences, session configuration, service health, structured logs and audit events." />;
+      case "settings": return <><section className="terminal-panel app-settings-panel"><span className="eyebrow">APPEARANCE</span><h2>Application theme</h2><p className="muted small">Choose a colour theme for the full trading terminal. Your choice is saved in this browser and applied to the chart, sidebar, panels, tables and controls.</p><div className="theme-choice-grid">{([{id:"dark",name:"Dark",description:"Trading terminal dark navy"},{id:"light",name:"Light",description:"Bright neutral workspace"},{id:"midnight",name:"Midnight",description:"Deep indigo with cool accents"}] as const).map(option => <button key={option.id} className={theme === option.id ? "theme-choice active" : "theme-choice"} onClick={() => setTheme(option.id)} aria-pressed={theme === option.id}><span className={"theme-swatch " + option.id} /><strong>{option.name}</strong><small>{option.description}</small>{theme === option.id && <em>Selected</em>}</button>)}</div></section><ComingSoon title="System monitoring" description="Service health, structured logs and audit events will be connected here." /></>;
     }
   }
 
-  return <div className="terminal-shell">
+  return <div className="terminal-shell" data-theme={theme}>
     <aside className="sidebar">
       <div className="brand"><div className="brand-mark">F</div><div><strong>INDIAN F&amp;O</strong><span>ALGO TERMINAL</span></div></div>
       <div className="sidebar-status"><span className={health?.status === "UP" ? "status-dot good" : "status-dot"} />API {health?.status ?? "CHECKING"}</div>
-      {(["WORKSPACE", "RESEARCH", "TRADING", "CONTROL"] as const).map((group) => <div className="nav-group" key={group}><span className="nav-label">{group}</span>{navigation.filter((item) => item.group === group).map((item) => <button key={item.id} className={activePage === item.id ? "nav-item active" : "nav-item"} onClick={() => setActivePage(item.id)}><span className="nav-icon">{item.icon}</span><span>{item.label}</span></button>)}</div>)}
+      {(["WORKSPACE", "RESEARCH", "TRADING", "CONTROL"] as const).map((group) => <div className="nav-group" key={group}><span className="nav-label">{group}</span>{navigation.filter((item) => item.group === group).map((item) => <button key={item.id} className={activePage === item.id ? "nav-item active" : "nav-item"} onClick={() => { setActivePage(item.id); setNiftyChartOpen(false); }}><span className="nav-icon">{item.icon}</span><span>{item.label}</span></button>)}</div>)}
       <div className="sidebar-footer"><span className="status-dot" />PAPER MODE ONLY<strong>LIVE ORDERS DISABLED</strong></div>
     </aside>
     <main className="terminal-main">
