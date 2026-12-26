@@ -104,5 +104,5 @@ def aggregate_candles(candles: list[dict[str, Any]], *, interval: str) -> list[d
 # trading days. Requests are deliberately bounded to avoid oversized payloads.
 INTRADAY_HISTORY_YEARS = 5
 INTRADAY_REQUEST_WINDOW_DAYS = 90
-DAILY_REQUEST_WINDOW_DAYS = 365
+DAILY_REQUEST_WINDOW_DAYS = 90
 NIFTY_HISTORY_START = date(1990, 7, 3)
