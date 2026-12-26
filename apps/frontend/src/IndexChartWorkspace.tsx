@@ -31,7 +31,14 @@ async function getJson<T>(url: string): Promise<T> {
 }
 
 function rangeStart(range: RangeKey, interval: string, today: Date): string {
-  if (range === "MAX" && interval === "1d") return "1990-07-03";
+  if (range === "MAX") {
+    // Daily MAX is intentionally bounded to 2021 onward. Intraday MAX stays
+    // within Dhan's rolling five-year retention window.
+    if (interval === "1d") return "2021-01-01";
+    const d = new Date(today);
+    d.setFullYear(d.getFullYear() - 5);
+    return istDate(d);
+  }
   const todayIst = istDate(today);
   const [year, month, day] = todayIst.split("-").map(Number);
   // Perform calendar arithmetic in UTC using the IST calendar date. This avoids
@@ -167,7 +174,7 @@ export default function IndexChartWorkspace({ selectedInstrumentId = "NSE:NIFTY:
       layout: { background: { type: ColorType.Solid, color: isLight ? "#ffffff" : "#0b1421" }, textColor: isLight ? "#344054" : "#9aabc2", fontFamily: "Inter, system-ui, sans-serif" },
       grid: { vertLines: { color: isLight ? "#edf0f4" : "#1d2a3a" }, horzLines: { color: isLight ? "#edf0f4" : "#1d2a3a" } },
       rightPriceScale: { borderColor: isLight ? "#d9e0e8" : "#2b3a4d", autoScale: true, scaleMargins: { top: 0.12, bottom: 0.12 } },
-      timeScale: { borderColor: isLight ? "#d9e0e8" : "#2b3a4d", timeVisible: true, secondsVisible: false, rightOffset: 8, barSpacing: 9, minBarSpacing: 2, tickMarkFormatter: (time: any) => { const v = displayRef.current; const date = new Date(Number(time) * 1000); if (v.range === "1D") return date.toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit" }); if (v.range === "1W") return date.toLocaleString("en-IN", { timeZone: "Asia/Kolkata", weekday: "short", hour: "2-digit", minute: "2-digit" }); if (["1M", "3M"].includes(v.range)) return date.toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short" }); if (["6M", "1Y"].includes(v.range)) return date.toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short", year: "2-digit" }); return date.toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", month: "short", year: "2-digit" }); } },
+      timeScale: { borderColor: isLight ? "#d9e0e8" : "#2b3a4d", timeVisible: true, secondsVisible: false, rightOffset: 8, barSpacing: 9, minBarSpacing: 0.1, tickMarkFormatter: (time: any) => { const v = displayRef.current; const date = new Date(Number(time) * 1000); if (v.range === "1D") return date.toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit" }); if (v.range === "1W") return date.toLocaleString("en-IN", { timeZone: "Asia/Kolkata", weekday: "short", hour: "2-digit", minute: "2-digit" }); if (["1M", "3M"].includes(v.range)) return date.toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short" }); if (["6M", "1Y"].includes(v.range)) return date.toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short", year: "2-digit" }); return date.toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", month: "short", year: "2-digit" }); } },
       localization: { locale: "en-IN", timeFormatter: (time: any) => new Date(Number(time) * 1000).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", dateStyle: "medium", timeStyle: "medium" }) },
       crosshair: { mode: CrosshairMode.Normal, vertLine: { color: isLight ? "#667085" : "#8ca0b8", width: 1, style: 2, labelBackgroundColor: isLight ? "#344054" : "#30445d" }, horzLine: { color: isLight ? "#667085" : "#8ca0b8", width: 1, style: 2, labelVisible: true, labelBackgroundColor: isLight ? "#344054" : "#30445d" } },
       handleScroll: { mouseWheel: true, pressedMouseMove: true, horzTouchDrag: true, vertTouchDrag: false },
@@ -258,7 +265,7 @@ export default function IndexChartWorkspace({ selectedInstrumentId = "NSE:NIFTY:
       const previousStart = new Date(endDate + "T00:00:00+05:30");
       previousStart.setDate(previousStart.getDate() - (maxDays - 1));
       let startDate = istDate(previousStart);
-      const earliest = dailySource ? "1990-07-03" : istDate(new Date(new Date().setFullYear(new Date().getFullYear() - 5)));
+      const earliest = dailySource ? "2021-01-01" : istDate(new Date(new Date().setFullYear(new Date().getFullYear() - 5)));
       if (startDate < earliest) startDate = earliest;
       if (endDate < startDate || oldestDate <= earliest) { olderExhaustedRef.current = true; return; }
       loadingOlderRef.current = true;
@@ -346,7 +353,7 @@ export default function IndexChartWorkspace({ selectedInstrumentId = "NSE:NIFTY:
       </div>
       <div className="index-chart-toolbar">
         <div className="chart-control-group"><button className="chart-chip" onClick={() => onBack?.()}>← Market Watch</button><button className={mode === "candles" ? "chart-chip active" : "chart-chip"} onClick={() => setMode(mode === "line" ? "candles" : "line")}>{mode === "line" ? "Switch to Terminal · Candlesticks" : "Switch to Line Graph"}</button></div>
-        {mode === "candles" && <div className="chart-control-group"><span>TIMEFRAME</span>{intervals.map(value => <button key={value} className={interval === value ? "chart-chip active" : "chart-chip"} onClick={() => setInterval(value)}>{value.toUpperCase()}</button>)}</div>}
+        {mode === "candles" && <><div className="chart-control-group"><span>TIMEFRAME</span>{intervals.map(value => <button key={value} className={interval === value ? "chart-chip active" : "chart-chip"} onClick={() => setInterval(value)}>{value.toUpperCase()}</button>)}</div><div className="chart-control-group terminal-range-controls"><span>DATE RANGE</span>{ranges.map(value => <button key={value} className={range === value ? "chart-chip active" : "chart-chip"} onClick={() => setRange(value)}>{value}</button>)}</div></>}
         <div className="chart-control-group"><span>DISPLAY</span><button className="chart-chip" onClick={() => setTheme(v => v === "dark" ? "light" : "dark")}>{theme === "dark" ? "Light theme" : "Dark theme"}</button><button className="chart-chip" onClick={resetView}>Reset view</button><button className="chart-chip" onClick={() => chartRef.current?.priceScale("right").applyOptions({ autoScale: true })}>Auto scale</button><button className="chart-chip" onClick={setLatest}>Latest</button><button className="chart-chip" onClick={() => void toggleFullscreen()}>Full screen</button></div>
       </div>
       <div className="chart-hover-readout">
@@ -356,8 +363,8 @@ export default function IndexChartWorkspace({ selectedInstrumentId = "NSE:NIFTY:
       {chartLoading && <div className="chart-message">Loading genuine {requestInterval.toUpperCase()} data from DhanHQ…</div>}{loadingOlder && <div className="chart-message">Loading older historical candles…</div>}
       {chartError && !chartLoading && <div className="chart-error" role="alert">{chartError}</div>}
       <div className={`index-chart-canvas ${theme}`} ref={chartHost} />
-      <div className="index-chart-toolbar range-toolbar">
-        <div className="chart-control-group"><span>DATE RANGE</span>{ranges.map(value => <button key={value} className={range === value ? "chart-chip active" : "chart-chip"} onClick={() => setRange(value)}>{value}</button>)}</div>
+      <div className={`index-chart-toolbar range-toolbar ${mode === "candles" ? "line-only-range-toolbar" : ""}`}>
+        {mode === "line" && <div className="chart-control-group"><span>DATE RANGE</span>{ranges.map(value => <button key={value} className={range === value ? "chart-chip active" : "chart-chip"} onClick={() => setRange(value)}>{value}</button>)}</div>}
       </div>
       <div className="chart-navigation-footer"><span>{candles.length.toLocaleString("en-IN")} bars · {requestInterval.toUpperCase()} data · Dhan historical API · IST</span><span>{coverage ? "Coverage: " + coverage : ""}</span><span>{chartUpdated ? `Updated ${chartUpdated.toLocaleTimeString("en-IN")}` : "Not loaded"}</span></div>
     </div>
