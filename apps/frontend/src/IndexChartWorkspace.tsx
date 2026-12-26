@@ -50,7 +50,7 @@ function toIsoIst(date: string, end = false) {
   return new Date(`${date}T${end ? "23:59:59" : "00:00:00"}+05:30`).toISOString();
 }
 
-export default function IndexChartWorkspace({ selectedInstrumentId = "NSE:NIFTY:INDEX", onInstrumentChange, onBack }: { selectedInstrumentId?: string; onInstrumentChange?: (instrumentId: string) => void; onBack?: () => void }) {
+export default function IndexChartWorkspace({ selectedInstrumentId = "NSE:NIFTY:INDEX", onBack }: { selectedInstrumentId?: string; onBack?: () => void }) {
   const [quotes, setQuotes] = useState<QuoteResponse | null>(null);
   const [selectedId, setSelectedId] = useState(selectedInstrumentId);
   const [interval, setInterval] = useState<(typeof intervals)[number]>("5m");
