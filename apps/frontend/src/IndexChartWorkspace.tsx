@@ -194,6 +194,15 @@ export default function IndexChartWorkspace({ selectedInstrumentId = "NSE:NIFTY:
     setMode("line");
   };
   const resetView = () => chartEngineRef.current?.fitContent();
+  const exitTerminalToLineGraph = async () => {
+    try {
+      if (document.fullscreenElement) await document.exitFullscreen();
+    } catch (error) {
+      setChartError(error instanceof Error ? "Unable to exit full screen: " + error.message : "Unable to exit full screen.");
+    }
+    setHovered(null);
+    setMode("line");
+  };
   const toggleFullscreen = async () => {
     try { await chartEngineRef.current?.toggleFullscreen(); }
     catch (error) {
@@ -215,7 +224,7 @@ export default function IndexChartWorkspace({ selectedInstrumentId = "NSE:NIFTY:
             <span className={headlineChange !== null && headlineChange >= 0 ? "up" : "down"}>{headlineChange === null ? "Change unavailable" : `${headlineChange >= 0 ? "+" : ""}${fmt(headlineChange)} (${headlineChangePct! >= 0 ? "+" : ""}${fmt(headlineChangePct!)}%)`}</span></div>
         </div><span className={live ? "quote-state live" : "quote-state"}><i />{live ? "LIVE QUOTE" : selectedQuote ? "LAST TICK · STALE" : "WAITING FOR TICK"}</span>
       </div>
-      <ChartToolbar config={NIFTY_CHART_CONFIG} mode={mode} interval={interval} range={range} theme={theme} placement="top" onModeChange={switchChartMode} onIntervalChange={value => setInterval(value as (typeof intervals)[number])} onRangeChange={setRange} onZoom={zoomTimeScale} onFit={resetView} onAutoScale={() => chartEngineRef.current?.autoScale()} onLatest={setLatest} onFullscreen={() => void toggleFullscreen()} />
+      <ChartToolbar config={NIFTY_CHART_CONFIG} mode={mode} interval={interval} range={range} theme={theme} placement="top" onModeChange={switchChartMode} onIntervalChange={value => setInterval(value as (typeof intervals)[number])} onRangeChange={setRange} onZoom={zoomTimeScale} onFit={resetView} onAutoScale={() => chartEngineRef.current?.autoScale()} onLatest={setLatest} onFullscreen={() => void exitTerminalToLineGraph()} />
       <ChartHoverReadout instrumentLabel={selected?.display_name ?? NIFTY_CHART_CONFIG.displayName} exchange={selected?.exchange ?? NIFTY_CHART_CONFIG.exchange} mode={mode} bar={activeBar} currencySymbol="₹" timezone={NIFTY_CHART_CONFIG.timezone} />
       {chartLoading && <div className="chart-message">Loading genuine {requestInterval.toUpperCase()} data from DhanHQ…</div>}
       {chartError && !chartLoading && <div className="chart-error" role="alert">{chartError}</div>}
