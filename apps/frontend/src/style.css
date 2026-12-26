@@ -524,3 +524,33 @@ body{background:#080f1a}
   .index-chart-canvas{height:390px}
   .chart-navigation-footer{align-items:flex-start;flex-direction:column}
 }
+
+
+/* NIFTY chart usability: deep zoom-out and complete fullscreen controls */
+.index-chart-panel:fullscreen{
+  display:flex;flex-direction:column;gap:10px;height:100dvh;max-height:100dvh;
+  overflow:hidden;box-sizing:border-box;padding:14px 18px 10px;
+}
+.index-chart-panel:fullscreen .index-chart-heading{flex:0 0 auto;padding-top:0}
+.index-chart-panel:fullscreen .index-chart-toolbar{
+  flex:0 0 auto;display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;margin:0;padding:8px 0;
+}
+.index-chart-panel:fullscreen .chart-control-group{flex:0 1 auto;min-width:0}
+.index-chart-panel:fullscreen .terminal-range-controls{display:flex}
+.index-chart-panel:fullscreen .chart-hover-readout{flex:0 0 auto;margin:0;padding:7px 10px}
+.index-chart-panel:fullscreen .index-chart-canvas{
+  flex:1 1 0;height:auto;min-height:180px;max-height:none;width:100%;min-width:0;padding:0;
+}
+.index-chart-panel:fullscreen .terminal-range-toolbar-placeholder{display:none}
+.index-chart-panel:fullscreen .chart-navigation-footer{flex:0 0 auto;padding-top:7px;margin-top:0;font-size:.62rem}
+.index-chart-panel:fullscreen .chart-navigation-footer span:nth-child(2){max-width:55%;overflow-wrap:anywhere}
+@media(max-width:760px){
+  .index-chart-panel:fullscreen{padding:9px;gap:7px}
+  .index-chart-panel:fullscreen .index-chart-heading{flex-direction:row;align-items:center}
+  .index-chart-panel:fullscreen .index-chart-toolbar{gap:5px;padding:5px 0}
+  .index-chart-panel:fullscreen .chart-control-group{width:auto;flex:1 1 100%;gap:3px}
+  .index-chart-panel:fullscreen .chart-chip{padding:5px 6px;font-size:.61rem}
+  .index-chart-panel:fullscreen .chart-hover-readout{gap:6px;font-size:.6rem}
+  .index-chart-panel:fullscreen .chart-navigation-footer{flex-direction:column;gap:3px}
+  .index-chart-panel:fullscreen .chart-navigation-footer span:nth-child(2){max-width:100%}
+}
