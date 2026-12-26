@@ -112,8 +112,6 @@ export default function IndexChartWorkspace({ selectedInstrumentId = "NSE:NIFTY:
       let from = rangeStart(range, requestInterval, today);
       const to = istDate(today);
       if (range === "1D") from = istDate(new Date(today.getTime() - 7 * 86400000));
-      const todayIstDate = istDate(today);
-      const [todayYear, todayMonth, todayDay] = todayIstDate.split("-").map(Number);
       const params = new URLSearchParams({
         instrument_id: instrumentId, interval: requestInterval,
         start: toIsoIst(from), end: toIsoIst(to, true),
@@ -344,14 +342,14 @@ export default function IndexChartWorkspace({ selectedInstrumentId = "NSE:NIFTY:
       </div>
       <div className="index-chart-toolbar">
         <div className="chart-control-group"><button className="chart-chip" onClick={() => onBack?.()}>← Market Watch</button><button className={mode === "candles" ? "chart-chip active" : "chart-chip"} onClick={() => setMode(mode === "line" ? "candles" : "line")}>{mode === "line" ? "Switch to Terminal · Candlesticks" : "Switch to Line Graph"}</button></div>
-        {mode === "candles" && <div className="chart-control-group"><span>TIMEFRAME</span>{intervals.map(value => <button key={value} className={interval === value ? "chart-chip active" : "chart-chip"} onClick={() => setInterval(value)}>{value.toUpperCase()}</button>)}</div>
+        {mode === "candles" && <div className="chart-control-group"><span>TIMEFRAME</span>{intervals.map(value => <button key={value} className={interval === value ? "chart-chip active" : "chart-chip"} onClick={() => setInterval(value)}>{value.toUpperCase()}</button>)}</div>}
         <div className="chart-control-group"><span>DISPLAY</span><button className="chart-chip" onClick={() => setTheme(v => v === "dark" ? "light" : "dark")}>{theme === "dark" ? "Light theme" : "Dark theme"}</button><button className="chart-chip" onClick={resetView}>Reset view</button><button className="chart-chip" onClick={() => chartRef.current?.priceScale("right").applyOptions({ autoScale: true })}>Auto scale</button><button className="chart-chip" onClick={setLatest}>Latest</button><button className="chart-chip" onClick={() => void toggleFullscreen()}>Full screen</button></div>
       </div>
       <div className="chart-hover-readout">
-        <strong>{selected?.display_name ?? "NIFTY 50"} · NSE</strong><span>{activeBar ? new Date(activeBar.timestamp).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", dateStyle: "medium", timeStyle: "medium" }) + " IST" : "Move crosshair over a candle"}</span>
-        <span>O <b>{fmt(activeBar?.open)}</b></span><span>H <b>{fmt(activeBar?.high)}</b></span><span>L <b>{fmt(activeBar?.low)}</b></span><span>C <b>{fmt(activeBar?.close)}</b></span><span>Vol <b>{fmt(activeBar?.volume, 0)}</b></span>
+        <strong>{selected?.display_name ?? "NIFTY 50"} · NSE</strong><span>{activeBar ? new Date(activeBar.timestamp).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", dateStyle: "medium", timeStyle: "medium" }) + " IST" : "Move crosshair over the graph"}</span>
+        {mode === "line" ? <span className="hover-exact-value">NIFTY VALUE <b>₹{fmt(activeBar?.close)}</b></span> : <><span>O <b>{fmt(activeBar?.open)}</b></span><span>H <b>{fmt(activeBar?.high)}</b></span><span>L <b>{fmt(activeBar?.low)}</b></span><span>C <b>{fmt(activeBar?.close)}</b></span><span>Vol <b>{fmt(activeBar?.volume, 0)}</b></span></>}
       </div>
-      {chartLoading && <div className="chart-message">Loading genuine {interval.toUpperCase()} candles from DhanHQ…</div>}{loadingOlder && <div className="chart-message">Loading older historical candles…</div>}
+      {chartLoading && <div className="chart-message">Loading genuine {requestInterval.toUpperCase()} data from DhanHQ…</div>}{loadingOlder && <div className="chart-message">Loading older historical candles…</div>}
       {chartError && !chartLoading && <div className="chart-error" role="alert">{chartError}</div>}
       <div className={`index-chart-canvas ${theme}`} ref={chartHost} />
       <div className="index-chart-toolbar range-toolbar">
@@ -359,7 +357,7 @@ export default function IndexChartWorkspace({ selectedInstrumentId = "NSE:NIFTY:
       </div>
       <div className="chart-navigation-footer"><span>{candles.length.toLocaleString("en-IN")} bars · {requestInterval.toUpperCase()} data · Dhan historical API · IST</span><span>{coverage ? "Coverage: " + coverage : ""}</span><span>{chartUpdated ? `Updated ${chartUpdated.toLocaleTimeString("en-IN")}` : "Not loaded"}</span></div>
     </div>
-    <div className="terminal-panel index-candle-table"><div className="panel-heading"><div><span className="eyebrow">RECENT BAR DATA</span><h3>Latest candles</h3></div><span className="muted tiny">Latest 12 returned candles</span></div><div className="table-scroll"><table className="data-table"><thead><tr><th>Time (IST)</th><th>Open</th><th>High</th><th>Low</th><th>Close</th><th>Volume</th></tr></thead><tbody>{candles.slice(-12).reverse().map(c => <tr key={c.timestamp}><td>{new Date(c.timestamp).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })}</td><td>{fmt(c.open)}</td><td>{fmt(c.high)}</td><td>{fmt(c.low)}</td><td className={Number(c.close) >= Number(c.open) ? "up" : "down"}>{fmt(c.close)}</td><td>{fmt(c.volume, 0)}</td></tr>)}{!candles.length && <tr><td colSpan={6} className="empty-cell">No candles returned for this selection.</td></tr>}</tbody></table></div></div>
+    {mode === "candles" && <div className="terminal-panel index-candle-table"><div className="panel-heading"><div><span className="eyebrow">RECENT BAR DATA</span><h3>Latest candles</h3></div><span className="muted tiny">Latest 12 returned candles</span></div><div className="table-scroll"><table className="data-table"><thead><tr><th>Time (IST)</th><th>Open</th><th>High</th><th>Low</th><th>Close</th><th>Volume</th></tr></thead><tbody>{candles.slice(-12).reverse().map(c => <tr key={c.timestamp}><td>{new Date(c.timestamp).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })}</td><td>{fmt(c.open)}</td><td>{fmt(c.high)}</td><td>{fmt(c.low)}</td><td className={Number(c.close) >= Number(c.open) ? "up" : "down"}>{fmt(c.close)}</td><td>{fmt(c.volume, 0)}</td></tr>)}{!candles.length && <tr><td colSpan={6} className="empty-cell">No candles returned for this selection.</td></tr>}</tbody></table></div></div>}
     <p className="footnote">Historical candles are fetched from DhanHQ using the operator-verified index mapping. The chart never generates placeholder prices. Intraday retention is subject to Dhan's current API availability and account permissions. Charting powered by <a href="https://www.tradingview.com/lightweight-charts/" target="_blank" rel="noreferrer">TradingView Lightweight Charts</a>. Live order execution is not part of this screen.</p>
   </section>;
 }
