@@ -175,3 +175,78 @@ def test_dhan_daily_history_splits_long_ranges_into_ninety_day_windows(monkeypat
         assert 0 < (exclusive_end - first).days <= 90
     for previous, current in zip(calls, calls[1:]):
         assert previous[2]["toDate"] == current[2]["fromDate"]
+
+
+
+def test_dhan_three_month_daily_history_keeps_valid_candles_when_trailing_weekend_is_rejected(monkeypatch):
+    ist = ZoneInfo("Asia/Kolkata")
+    valid_stamp = int(datetime(2026, 12, 24, 9, 15, tzinfo=ist).timestamp())
+    calls = []
+
+    class FakeResponse:
+        def __init__(self, payload, status_code=200):
+            self.payload = payload
+            self.status_code = status_code
+            self.headers = {}
+
+        def raise_for_status(self):
+            if self.status_code >= 400:
+                import httpx
+                request = httpx.Request("POST", "https://api.dhan.co/v2/charts/historical")
+                response = httpx.Response(self.status_code, request=request, json=self.payload)
+                raise httpx.HTTPStatusError("Dhan no-data response", request=request, response=response)
+
+        def json(self):
+            return self.payload
+
+    class FakeAsyncClient:
+        def __init__(self, **kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return False
+
+        async def post(self, url, headers, json):
+            calls.append(json)
+            if json["fromDate"] == "2026-09-26":
+                return FakeResponse({"status": "success", "data": {
+                    "timestamp": [valid_stamp], "open": [25000], "high": [25020],
+                    "low": [24990], "close": [25010], "volume": [0],
+                }})
+            return FakeResponse({"status": "failure", "remarks": {
+                "error_code": "DH-907", "error_message": "No data present",
+            }, "data": ""}, status_code=500)
+
+    monkeypatch.setattr(
+        "app.main.get_enabled_underlyings",
+        lambda: [SimpleNamespace(exchange="NSE", symbol="NIFTY", display_name="NIFTY 50")],
+    )
+    monkeypatch.setattr(
+        "app.main.DhanSettings.from_env",
+        lambda: SimpleNamespace(enabled=False, data_api_subscribed=True, client_id=None, access_token="test-token", auto_start=False),
+    )
+    monkeypatch.setattr(
+        "app.main.ProviderInstrumentMappingRepository",
+        lambda: SimpleNamespace(list_for_instrument=lambda instrument_id: [{
+            "provider_id": "DHAN", "exchange_segment": "IDX_I",
+            "provider_security_id": "13", "is_active": True,
+            "verified_at": "2026-12-25T00:00:00Z",
+        }]),
+    )
+    monkeypatch.setattr("app.main.httpx.AsyncClient", FakeAsyncClient)
+
+    with TestClient(app) as client:
+        response = client.get("/api/v1/market-data/history", params={
+            "instrument_id": "NSE:NIFTY:INDEX", "interval": "1d",
+            "start": "2026-09-26T00:00:00+05:30",
+            "end": "2026-12-26T23:59:59+05:30",
+        })
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["count"] == 1
+    assert body["candles"][0]["timestamp"] == datetime.fromtimestamp(valid_stamp, tz=ZoneInfo("UTC")).isoformat()
+    assert len(calls) > 2  # rejected trailing range was split to day-level requests
