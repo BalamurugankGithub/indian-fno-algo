@@ -10,7 +10,7 @@ type Candle = { instrument_id: string; interval: string; timestamp: string; open
 type CandleResponse = { instrument_id: string; interval: string; count: number; candles: Candle[]; source_interval?: string; request_batches?: number; available_history_start?: string; available_history_end?: string; requested_history_start?: string; requested_history_end?: string; documented_retention_start?: string; timezone?: string };
 type ChartMode = "candles" | "line" | "bars";
 type RangeKey = "1D" | "1W" | "1M" | "3M" | "6M" | "1Y" | "3Y" | "5Y" | "ALL" | "CUSTOM";
-const intervals = ["1m", "3m", "5m", "15m", "30m", "1h", "1d", "1w", "1M"] as const;
+const intervals = ["1m", "3m", "5m", "15m", "30m", "1h"] as const;
 const ranges: RangeKey[] = ["1D", "1W", "1M", "3M", "6M", "1Y", "3Y", "5Y", "ALL", "CUSTOM"];
 const fmt = (value: string | number | null | undefined, digits = 2) => value === null || value === undefined || value === "" || !Number.isFinite(Number(value)) ? "—" : Number(value).toLocaleString("en-IN", { minimumFractionDigits: digits, maximumFractionDigits: digits });
 const istDate = (date: Date) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit" }).format(date);
@@ -31,7 +31,7 @@ async function getJson<T>(url: string): Promise<T> {
 }
 
 function rangeStart(range: RangeKey, interval: string, today: Date): string {
-  if (range === "ALL") { if (interval === "1d" || interval === "1w" || interval === "1M") return "1990-07-03"; const d = new Date(today); d.setFullYear(d.getFullYear() - 5); return istDate(d); }
+  if (range === "ALL") { const d = new Date(today); d.setFullYear(d.getFullYear() - 5); return istDate(d); }
   const d = new Date(today);
   if (range === "1W" || range === "1D") d.setDate(d.getDate() - 7);
   else {
@@ -49,9 +49,9 @@ function toIsoIst(date: string, end = false) {
   return new Date(`${date}T${end ? "23:59:59" : "00:00:00"}+05:30`).toISOString();
 }
 
-export default function IndexChartWorkspace() {
+export default function IndexChartWorkspace({ selectedInstrumentId = "NSE:NIFTY:INDEX", onInstrumentChange }: { selectedInstrumentId?: string; onInstrumentChange?: (instrumentId: string) => void }) {
   const [quotes, setQuotes] = useState<QuoteResponse | null>(null);
-  const [selectedId, setSelectedId] = useState("NSE:NIFTY:INDEX");
+  const [selectedId, setSelectedId] = useState(selectedInstrumentId);
   const [interval, setInterval] = useState<(typeof intervals)[number]>("5m");
   const [mode, setMode] = useState<ChartMode>("candles");
   const [range, setRange] = useState<RangeKey>("1W");
@@ -94,6 +94,8 @@ export default function IndexChartWorkspace() {
   const headlineChange = hovered ? barChange : liveChange ?? barChange;
   const headlineChangePct = hovered ? barChangePct : liveChange !== null && selectedQuote?.close ? liveChange / Number(selectedQuote.close) * 100 : barChangePct;
 
+  useEffect(() => { setSelectedId(selectedInstrumentId); }, [selectedInstrumentId]);
+
   const refreshQuotes = useCallback(async () => {
     try { setQuotes(await getJson<QuoteResponse>("/api/v1/market-data/quotes")); setQuoteError(""); }
     catch (e) { setQuoteError(e instanceof Error ? e.message : "Unable to load index quotes"); }
@@ -113,14 +115,6 @@ export default function IndexChartWorkspace() {
       if (range === "1D") from = istDate(new Date(today.getTime() - 7 * 86400000));
       const todayIstDate = istDate(today);
       const [todayYear, todayMonth, todayDay] = todayIstDate.split("-").map(Number);
-      if (interval === "1w" && (range === "1D" || range === "1W")) {
-        const utcDay = new Date(Date.UTC(todayYear, todayMonth - 1, todayDay));
-        const monday = new Date(Date.UTC(todayYear, todayMonth - 1, todayDay - ((utcDay.getUTCDay() + 6) % 7)));
-        from = monday.toISOString().slice(0, 10);
-      }
-      if (interval === "1M" && ["1D", "1W"].includes(range)) {
-        from = todayYear + "-" + String(todayMonth).padStart(2, "0") + "-01";
-      }
       const params = new URLSearchParams({
         instrument_id: instrumentId, interval,
         start: toIsoIst(from), end: toIsoIst(to, true),
@@ -130,7 +124,7 @@ export default function IndexChartWorkspace() {
       // Normalize order at the UI boundary: the 1D view must use the most
       // recent trading session returned by Dhan, not assume provider array order.
       let next = [...result.candles].sort((a, b) => a.timestamp.localeCompare(b.timestamp));
-      if (range === "1D" && interval !== "1w" && interval !== "1M" && next.length) {
+      if (range === "1D" && next.length) {
         const latestTimestamp = next.reduce((latest, candle) =>
           candle.timestamp > latest ? candle.timestamp : latest, next[0].timestamp);
         const lastDate = istDate(new Date(latestTimestamp));
@@ -257,7 +251,7 @@ export default function IndexChartWorkspace() {
       if (!logicalRange || logicalRange.from > 5 || loadingOlderRef.current || olderExhaustedRef.current) return;
       const oldest = candles[0];
       const oldestDate = istDate(new Date(oldest.timestamp));
-      const dailySource = interval === "1d" || interval === "1w" || interval === "1M";
+      const dailySource = false;
       const maxDays = dailySource ? 365 : 90;
       const previousEnd = new Date(oldestDate + "T00:00:00+05:30");
       previousEnd.setDate(previousEnd.getDate() - 1);
@@ -363,7 +357,7 @@ export default function IndexChartWorkspace() {
 
   return <section className="index-terminal-workspace">
     <div className="index-workspace-heading">
-      <div><span className="eyebrow">NSE · INDEX MARKET WATCH</span><h2>Indices</h2><p className="muted small">Select NIFTY 50 or BANKNIFTY to inspect genuine DhanHQ historical prices.</p></div>
+      <div><span className="eyebrow">FULL CHARTING WORKSPACE</span><h2>Trading Terminal</h2><p className="muted small">Choose a candle timeframe independently from the historical date range. Hover any candle for its OHLCV values.</p></div>
       <div className="index-feed-meta"><span className={quotes?.feed_status === "CONNECTED" ? "feed-state connected" : "feed-state"}><i />{quotes?.feed_status?.replace(/_/g, " ") ?? "CHECKING FEED"}</span><button className="refresh-button" onClick={() => void onRefresh()} disabled={refreshing}>{refreshing ? "Refreshing…" : "Refresh"}</button></div>
     </div>
     {quoteError && <div className="notice" role="alert">{quoteError}</div>}
@@ -373,7 +367,7 @@ export default function IndexChartWorkspace() {
       const shownPrice = q?.last_price ?? historicalFallback;
       const diff = q?.close && Number(q.close) > 0 ? Number(q.last_price) - Number(q.close) : null;
       const pct = diff !== null ? diff / Number(q?.close) * 100 : null;
-      return <button type="button" key={item.instrument_id} onClick={() => setSelectedId(item.instrument_id)} className={`terminal-panel index-quote-card ${instrumentId === item.instrument_id ? "selected" : ""}`} aria-pressed={instrumentId === item.instrument_id}>
+      return <button type="button" key={item.instrument_id} onClick={() => { setSelectedId(item.instrument_id); onInstrumentChange?.(item.instrument_id); }} className={`terminal-panel index-quote-card ${instrumentId === item.instrument_id ? "selected" : ""}`} aria-pressed={instrumentId === item.instrument_id}>
         <span className="index-quote-top"><span><span className="eyebrow">{item.exchange} INDEX</span><strong>{item.display_name || item.symbol}</strong></span><span className={isLive ? "quote-state live" : "quote-state"}><i />{isLive ? "LIVE" : q ? "STALE" : historicalFallback ? "LAST CLOSE" : "NO TICK"}</span></span>
         <span className="index-quote-price">{shownPrice !== null && shownPrice !== undefined ? `₹${fmt(shownPrice)}` : "—"}</span>
         <span className={diff !== null && diff >= 0 ? "live-change up" : "live-change down"}>{diff === null ? "Change unavailable" : `${diff >= 0 ? "+" : ""}${fmt(diff)} (${pct! >= 0 ? "+" : ""}${fmt(pct!)}%)`}</span>

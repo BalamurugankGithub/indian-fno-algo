@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import IndexChartWorkspace from "./IndexChartWorkspace";
+import MarketWatchWorkspace from "./MarketWatchWorkspace";
 import LiveOptionChain from "./LiveOptionChain";
 import PaperTradingMonitor from "./PaperTradingMonitor";
 import StrategySignalWorkbench from "./StrategySignalWorkbench";
@@ -24,6 +25,7 @@ type Universe = { schema_version: number; underlyings: Underlying[] };
 const navigation = [
   { id: "dashboard", label: "Dashboard", icon: "▦", group: "WORKSPACE" },
   { id: "market", label: "Market Watch", icon: "◷", group: "WORKSPACE" },
+  { id: "terminal", label: "Trading Terminal", icon: "⌁", group: "WORKSPACE" },
   { id: "options", label: "Option Chain", icon: "⌁", group: "WORKSPACE" },
   { id: "strategy", label: "Strategy Builder", icon: "◇", group: "RESEARCH" },
   { id: "backtesting", label: "Backtesting", icon: "↗", group: "RESEARCH" },
@@ -65,6 +67,7 @@ export default function App() {
   const [loading, setLoading] = useState(true);
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
   const [activePage, setActivePage] = useState<PageId>("dashboard");
+  const [selectedInstrumentId, setSelectedInstrumentId] = useState("NSE:NIFTY:INDEX");
 
   const refresh = useCallback(async () => {
     setLoading(true);
@@ -114,7 +117,8 @@ export default function App() {
           </section>
           <section className="terminal-panel safety-panel"><span className="eyebrow">SAFETY BOUNDARY</span><strong>Research and simulation only</strong><p>Real market data may be consumed when the Dhan feed is verified and connected. Paper orders are simulated. Live broker order execution remains disabled.</p></section>
         </>;
-      case "market": return <IndexChartWorkspace />;
+      case "market": return <MarketWatchWorkspace onOpenTerminal={(instrumentId) => { setSelectedInstrumentId(instrumentId); setActivePage("terminal"); }} />;
+      case "terminal": return <IndexChartWorkspace selectedInstrumentId={selectedInstrumentId} onInstrumentChange={setSelectedInstrumentId} />;
       case "options": return <><LiveOptionChain /><OptionContractSelector /></>;
       case "strategy": return <><StrategySignalWorkbench /><ConfluenceStrategyWorkbench /></>;
       case "backtesting": return <><ConfluenceStrategyWorkbench /><ComingSoon title="Dedicated backtesting workspace" description="A unified backtest history, saved runs, comparison reports and export workflow will be added here. Existing strategy workbench backtest controls remain available above." /></>;
@@ -137,7 +141,7 @@ export default function App() {
     </aside>
     <main className="terminal-main">
       <header className="terminal-topbar"><div className="mobile-brand">INDIAN F&amp;O <span>ALGO</span></div><div className="breadcrumb">Workspace <span>/</span> {active.label}</div><div className="topbar-meta"><span className="market-pill"><i /> MARKET DATA STATUS: VERIFYING</span><span className="updated-label">{lastUpdated ? `Updated ${lastUpdated.toLocaleTimeString()}` : "Waiting for API"}</span></div></header>
-      <div className="page-content"><div className="page-title"><div><span className="eyebrow">{active.group} MODULE</span><h1>{active.label}</h1></div><span className="page-index">{String(navigation.findIndex((item) => item.id === activePage) + 1).padStart(2, "0")} <span>/ 12</span></span></div>{renderPage()}</div>
+      <div className="page-content"><div className="page-title"><div><span className="eyebrow">{active.group} MODULE</span><h1>{active.label}</h1></div><span className="page-index">{String(navigation.findIndex((item) => item.id === activePage) + 1).padStart(2, "0")} <span>/ {navigation.length}</span></span></div>{renderPage()}</div>
       <footer className="terminal-footer"><span>INDIAN F&amp;O ALGO</span><span>SIMULATION ENVIRONMENT · LIVE ORDER EXECUTION DISABLED</span></footer>
     </main>
   </div>;
