@@ -250,3 +250,77 @@ def test_dhan_three_month_daily_history_keeps_valid_candles_when_trailing_weeken
     assert body["count"] == 1
     assert body["candles"][0]["timestamp"] == datetime.fromtimestamp(valid_stamp, tz=ZoneInfo("UTC")).isoformat()
     assert len(calls) > 2  # rejected trailing range was split to day-level requests
+
+
+def test_dhan_index_history_supports_native_25_minute_interval(monkeypatch):
+    ist = ZoneInfo("Asia/Kolkata")
+    today = datetime.now(ist).date()
+    stamp = int(datetime.combine(today, time(9, 15), tzinfo=ist).timestamp())
+    calls = []
+
+    class FakeResponse:
+        status_code = 200
+        headers = {}
+
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return {"status": "success", "data": {
+                "timestamp": [stamp], "open": [25000], "high": [25020],
+                "low": [24990], "close": [25010], "volume": [0],
+            }}
+
+    class FakeAsyncClient:
+        def __init__(self, **kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return False
+
+        async def post(self, url, headers, json):
+            calls.append((url, headers, json))
+            return FakeResponse()
+
+    monkeypatch.setattr(
+        "app.main.get_enabled_underlyings",
+        lambda: [SimpleNamespace(exchange="NSE", symbol="NIFTY", display_name="NIFTY 50")],
+    )
+    monkeypatch.setattr(
+        "app.main.DhanSettings.from_env",
+        lambda: SimpleNamespace(enabled=False, data_api_subscribed=True, client_id=None, access_token="test-token", auto_start=False),
+    )
+    monkeypatch.setattr(
+        "app.main.ProviderInstrumentMappingRepository",
+        lambda: SimpleNamespace(list_for_instrument=lambda instrument_id: [{
+            "provider_id": "DHAN", "exchange_segment": "IDX_I",
+            "provider_security_id": "13", "is_active": True,
+            "verified_at": "2026-12-25T00:00:00Z",
+        }]),
+    )
+    monkeypatch.setattr("app.main.httpx.AsyncClient", FakeAsyncClient)
+
+    start = datetime.combine(today - timedelta(days=2), time(0), tzinfo=ist)
+    end = datetime.combine(today, time(23, 59, 59), tzinfo=ist)
+    with TestClient(app) as client:
+        response = client.get("/api/v1/market-data/history", params={
+            "instrument_id": "NSE:NIFTY:INDEX", "interval": "25m",
+            "start": start.isoformat(), "end": end.isoformat(),
+        })
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["source"] == "DHAN_HISTORICAL_API"
+    assert body["source_interval"] == "25"
+    assert body["count"] == 1
+    assert body["candles"][0]["close"] == "25010.0"
+    assert len(calls) == 1
+    assert calls[0][2]["securityId"] == "13"
+    assert calls[0][2]["exchangeSegment"] == "IDX_I"
+    assert calls[0][2]["instrument"] == "INDEX"
+    assert calls[0][2]["interval"] == 25
+    assert calls[0][1]["access-token"] == "test-token"
+
