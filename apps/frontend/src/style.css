@@ -498,3 +498,29 @@ body{background:#080f1a}
 .market-watch-error{font-size:.65rem;color:#e8b77e;overflow-wrap:anywhere}
 .market-watch-empty{grid-column:1/-1;padding:22px;color:#91a5c0}
 @media(max-width:700px){.market-watch-grid{grid-template-columns:1fr}.market-range-toolbar small{flex-basis:100%;margin:5px 0 0}.market-watch-card{padding:15px}}
+
+
+/* NIFTY-only market watch card and integrated line/terminal chart */
+.nifty-market-card{display:flex;flex-direction:column;align-items:stretch;gap:13px;width:min(100%,680px);min-height:220px;padding:24px;text-align:left;color:inherit;cursor:pointer;border:1px solid #2a405c;transition:border-color .15s,transform .15s}
+.nifty-market-card:hover:not(:disabled){border-color:#5b91c7;transform:translateY(-1px)}
+.nifty-market-card:disabled{cursor:default;opacity:.8}
+.nifty-market-card-top{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
+.nifty-market-card-top h3{font-size:1.08rem;margin:6px 0 0}
+.nifty-market-value{font-size:clamp(2rem,5vw,2.7rem);font-weight:800;letter-spacing:-.045em;font-variant-numeric:tabular-nums}
+.nifty-market-card-bottom{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;padding-top:13px;border-top:1px solid #263a55;color:#8295b1;font-size:.7rem}
+.nifty-market-card-bottom strong{color:#8fc5f5;letter-spacing:.06em;font-size:.66rem}
+.market-watch-updated{font-size:.68rem;color:#7188a6}
+.hover-exact-value{display:flex;align-items:center;gap:8px;color:#9aabc2}
+.hover-exact-value b{font-size:1rem;color:#70dfb9;font-variant-numeric:tabular-nums}
+.index-chart-toolbar .chart-control-group{min-width:0}
+.index-chart-toolbar .chart-control-group .chart-chip{white-space:nowrap}
+.index-chart-canvas{touch-action:pan-y}
+@media(max-width:760px){
+  .nifty-market-card{padding:17px}
+  .index-chart-toolbar{align-items:flex-start;justify-content:flex-start}
+  .index-chart-toolbar .chart-control-group{width:100%;gap:4px}
+  .index-chart-toolbar .chart-control-group .chart-chip{padding:7px 8px;font-size:.63rem}
+  .chart-hover-readout{gap:8px;font-size:.66rem}
+  .index-chart-canvas{height:390px}
+  .chart-navigation-footer{align-items:flex-start;flex-direction:column}
+}
