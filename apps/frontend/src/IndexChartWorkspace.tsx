@@ -218,7 +218,12 @@ export default function IndexChartWorkspace() {
       try { current.removePriceLine(lastPriceLineRef.current); } catch { /* previous series was removed */ }
       lastPriceLineRef.current = null;
     }
-    if (shouldFitContentRef.current || !visibleRange) {
+    // A range/timeframe change clears candles before the new response arrives.
+    // Do not consume the fit-content request while the series is empty: doing so
+    // preserves the previous (often very recent) viewport when older data arrives.
+    if (candles.length === 0) {
+      shouldFitContentRef.current = true;
+    } else if (shouldFitContentRef.current || !visibleRange) {
       chart.timeScale().fitContent();
       shouldFitContentRef.current = false;
     } else {
