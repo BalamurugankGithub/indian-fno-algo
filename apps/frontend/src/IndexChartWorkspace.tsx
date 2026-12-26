@@ -379,6 +379,7 @@ export default function IndexChartWorkspace({ selectedInstrumentId = "NSE:NIFTY:
   };
 
   return <section className="index-terminal-workspace">
+    {onBack && <button type="button" className="chart-back-button" onClick={onBack}>← Back to Market Watch</button>}
     <div className="index-workspace-heading">
       <div><span className="eyebrow">NSE · NIFTY 50 CHART</span><h2>{mode === "line" ? "NIFTY 50 · Price Graph" : "NIFTY 50 · Trading Terminal"}</h2><p className="muted small">{mode === "line" ? "Historical NIFTY price trend. Hover the line to inspect the exact index value." : "Candlestick terminal. Hover a candle to inspect its exact price and OHLCV."}</p></div>
       <div className="index-feed-meta"><span className={quotes?.feed_status === "CONNECTED" ? "feed-state connected" : "feed-state"}><i />{quotes?.feed_status?.replace(/_/g, " ") ?? "CHECKING FEED"}</span><button className="refresh-button" onClick={() => void onRefresh()} disabled={refreshing}>{refreshing ? "Refreshing…" : "Refresh"}</button></div>
@@ -392,7 +393,7 @@ export default function IndexChartWorkspace({ selectedInstrumentId = "NSE:NIFTY:
         </div><span className={live ? "quote-state live" : "quote-state"}><i />{live ? "LIVE QUOTE" : selectedQuote ? "LAST TICK · STALE" : "WAITING FOR TICK"}</span>
       </div>
       <div className="index-chart-toolbar">
-        <div className="chart-control-group"><button className="chart-chip" onClick={() => onBack?.()}>← Market Watch</button><button className={mode === "candles" ? "chart-chip active" : "chart-chip"} onClick={switchChartMode}>{mode === "line" ? "Switch to Terminal" : "Switch to Line Graph"}</button></div>
+        <div className="chart-control-group"><button className={mode === "candles" ? "chart-chip active" : "chart-chip"} onClick={switchChartMode}>{mode === "line" ? "Switch to Terminal" : "Switch to Line Graph"}</button></div>
         {mode === "candles" && <><div className="chart-control-group"><span>TIMEFRAME</span>{intervals.map(value => <button key={value} className={interval === value ? "chart-chip active" : "chart-chip"} onClick={() => setInterval(value)}>{value.toUpperCase()}</button>)}</div><div className="chart-control-group terminal-range-controls"><span>DATE RANGE</span>{ranges.map(value => <button key={value} className={range === value ? "chart-chip active" : "chart-chip"} onClick={() => setRange(value)}>{value}</button>)}</div></>}
         <div className="chart-control-group"><span>ZOOM</span><button className="chart-chip" onClick={() => zoomTimeScale(0.7)} aria-label="Zoom in">＋ Zoom in</button><button className="chart-chip" onClick={() => zoomTimeScale(1.4)} aria-label="Zoom out">－ Zoom out</button><button className="chart-chip" onClick={resetView}>Fit / Reset</button></div>
         {mode === "candles" && (<div className="chart-control-group"><span>DISPLAY</span><span className="chart-theme-label">APP THEME · {theme.toUpperCase()}</span><button className="chart-chip" onClick={() => chartRef.current?.priceScale("right").applyOptions({ autoScale: true })}>Auto scale</button><button className="chart-chip" onClick={setLatest}>Latest</button><button className="chart-chip" onClick={() => void toggleFullscreen()}>Exit full screen</button></div>)}
