@@ -32,6 +32,7 @@ class CandleInterval(str, Enum):
     THREE_MINUTES = "3m"
     FIVE_MINUTES = "5m"
     FIFTEEN_MINUTES = "15m"
+    TWENTY_FIVE_MINUTES = "25m"
     THIRTY_MINUTES = "30m"
     ONE_HOUR = "1h"
     ONE_DAY = "1d"
