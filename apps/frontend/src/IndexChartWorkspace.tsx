@@ -31,7 +31,7 @@ async function getJson<T>(url: string): Promise<T> {
 }
 
 function rangeStart(range: RangeKey, interval: string, today: Date): string {
-  if (range === "ALL") { if (interval === "1d" || interval === "1w" || interval === "1M") return "1990-07-03"; const d = new Date(today); d.setFullYear(d.getFullYear() - 5); return istDate(d); }
+  if (range === "ALL") { const d = new Date(today); d.setFullYear(d.getFullYear() - 5); return istDate(d); }
   const d = new Date(today);
   if (range === "1W" || range === "1D") d.setDate(d.getDate() - 7);
   else {
@@ -115,14 +115,6 @@ export default function IndexChartWorkspace({ selectedInstrumentId = "NSE:NIFTY:
       if (range === "1D") from = istDate(new Date(today.getTime() - 7 * 86400000));
       const todayIstDate = istDate(today);
       const [todayYear, todayMonth, todayDay] = todayIstDate.split("-").map(Number);
-      if (interval === "1w" && (range === "1D" || range === "1W")) {
-        const utcDay = new Date(Date.UTC(todayYear, todayMonth - 1, todayDay));
-        const monday = new Date(Date.UTC(todayYear, todayMonth - 1, todayDay - ((utcDay.getUTCDay() + 6) % 7)));
-        from = monday.toISOString().slice(0, 10);
-      }
-      if (interval === "1M" && ["1D", "1W"].includes(range)) {
-        from = todayYear + "-" + String(todayMonth).padStart(2, "0") + "-01";
-      }
       const params = new URLSearchParams({
         instrument_id: instrumentId, interval,
         start: toIsoIst(from), end: toIsoIst(to, true),
@@ -132,7 +124,7 @@ export default function IndexChartWorkspace({ selectedInstrumentId = "NSE:NIFTY:
       // Normalize order at the UI boundary: the 1D view must use the most
       // recent trading session returned by Dhan, not assume provider array order.
       let next = [...result.candles].sort((a, b) => a.timestamp.localeCompare(b.timestamp));
-      if (range === "1D" && interval !== "1w" && interval !== "1M" && next.length) {
+      if (range === "1D" && next.length) {
         const latestTimestamp = next.reduce((latest, candle) =>
           candle.timestamp > latest ? candle.timestamp : latest, next[0].timestamp);
         const lastDate = istDate(new Date(latestTimestamp));
@@ -259,7 +251,7 @@ export default function IndexChartWorkspace({ selectedInstrumentId = "NSE:NIFTY:
       if (!logicalRange || logicalRange.from > 5 || loadingOlderRef.current || olderExhaustedRef.current) return;
       const oldest = candles[0];
       const oldestDate = istDate(new Date(oldest.timestamp));
-      const dailySource = interval === "1d" || interval === "1w" || interval === "1M";
+      const dailySource = false;
       const maxDays = dailySource ? 365 : 90;
       const previousEnd = new Date(oldestDate + "T00:00:00+05:30");
       previousEnd.setDate(previousEnd.getDate() - 1);
