@@ -25,28 +25,41 @@ export function isNseMarketSessionOpen(now = new Date()): boolean {
   return ["Mon", "Tue", "Wed", "Thu", "Fri"].includes(day) && minutes >= 555 && minutes < 930;
 }
 
+/**
+ * Derive the displayed session close from the same genuine 5-minute Dhan
+ * candles used by the intraday chart. Dhan's separate daily endpoint can
+ * disagree with the final intraday candle; using one source keeps the
+ * Market Watch card and chart headline aligned with the plotted session.
+ */
 export async function loadLastCompletedNiftySession(instrumentId: string, marketOpen: boolean): Promise<DailySessionValue | null> {
-  const today = new Date();
-  const from = new Date(today);
+  const now = new Date();
+  const from = new Date(now);
   from.setDate(from.getDate() - 14);
   const params = new URLSearchParams({
     instrument_id: instrumentId,
-    interval: "1d",
+    interval: "5m",
     start: isoIst(istDate(from)),
-    end: isoIst(istDate(today), true),
+    end: isoIst(istDate(now), true),
   });
   const response = await fetch("/api/v1/market-data/history?" + params.toString());
-  if (!response.ok) throw new Error("Daily NIFTY history unavailable (HTTP " + response.status + ")");
+  if (!response.ok) throw new Error("NIFTY intraday history unavailable (HTTP " + response.status + ")");
   const result = await response.json() as { candles?: Array<{ timestamp: string; close: string }> };
-  const todayIst = istDate(today);
+  const todayIst = istDate(now);
   const sorted = (result.candles ?? [])
     .filter(c => Number.isFinite(Number(c.close)) && Number(c.close) > 0)
+    .filter(c => Number.isFinite(new Date(c.timestamp).getTime()) && new Date(c.timestamp).getTime() <= now.getTime())
     .filter(c => !marketOpen || istDate(new Date(c.timestamp)) < todayIst)
     .sort((a, b) => a.timestamp.localeCompare(b.timestamp));
-  if (!sorted.length) return null;
+
+  // Keep the final 5-minute close for each trading date, then use the two
+  // latest trading dates. This naturally skips weekends and exchange holidays.
+  const sessionCloses = new Map<string, string>();
+  for (const candle of sorted) sessionCloses.set(istDate(new Date(candle.timestamp)), candle.close);
+  const sessions = [...sessionCloses.entries()].sort(([a], [b]) => a.localeCompare(b));
+  if (!sessions.length) return null;
   return {
-    close: sorted[sorted.length - 1].close,
-    previousClose: sorted.length > 1 ? sorted[sorted.length - 2].close : null,
+    close: sessions[sessions.length - 1][1],
+    previousClose: sessions.length > 1 ? sessions[sessions.length - 2][1] : null,
   };
 }
 
