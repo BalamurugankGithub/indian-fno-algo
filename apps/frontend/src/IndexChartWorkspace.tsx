@@ -84,6 +84,7 @@ export default function IndexChartWorkspace({ selectedInstrumentId = "NSE:NIFTY:
   const chartEngineRef = useRef<ChartEngineHandle | null>(null);
   const chartRequestRef = useRef(0);
   const liveCandleTimestampsRef = useRef<Set<string>>(new Set());
+  const liveCandleSignatureRef = useRef("");
   const liveCandleRequestRef = useRef(0);
   const chartBars = useMemo(() => normalizeChartBars(candles), [candles]);
 
@@ -129,7 +130,7 @@ export default function IndexChartWorkspace({ selectedInstrumentId = "NSE:NIFTY:
   const loadCandles = useCallback(async () => {
     if (!instrumentId) return;
     const requestId = ++chartRequestRef.current;
-    setChartLoading(true); setChartError(""); setHovered(null); setCoverage(""); setCandles([]); liveCandleTimestampsRef.current = new Set();
+    setChartLoading(true); setChartError(""); setHovered(null); setCoverage(""); setCandles([]); liveCandleTimestampsRef.current = new Set(); liveCandleSignatureRef.current = "";
     try {
       const today = new Date();
       let from = rangeStart(range, requestInterval, today);
@@ -203,6 +204,9 @@ export default function IndexChartWorkspace({ selectedInstrumentId = "NSE:NIFTY:
         volume: result.volume_available ? candle.volume : null,
         volume_available: result.volume_available,
       }));
+      const signature = JSON.stringify(liveCandles);
+      if (signature === liveCandleSignatureRef.current) return;
+      liveCandleSignatureRef.current = signature;
       const liveTimestamps = new Set(liveCandles.map(candle => candle.timestamp));
       setCandles(current => {
         const historical = current.filter(candle => !liveCandleTimestampsRef.current.has(candle.timestamp));
