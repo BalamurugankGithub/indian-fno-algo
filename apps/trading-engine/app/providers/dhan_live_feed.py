@@ -41,6 +41,7 @@ class DhanMarketFeedRunner:
     """
 
     MAX_SUBSCRIPTIONS = 1000
+    TICK_FRESHNESS_SECONDS = 15
 
     def __init__(
         self,
@@ -291,13 +292,19 @@ class DhanMarketFeedRunner:
 
     def status(self) -> dict:
         with self._lock:
+            if self._status != "CONNECTED":
+                market_data_status = self._status
+            elif self._last_accepted_tick_at is None:
+                market_data_status = "AWAITING_FIRST_TICK"
+            else:
+                tick_age = (datetime.now(timezone.utc) - self._last_accepted_tick_at).total_seconds()
+                market_data_status = (
+                    "RECEIVING" if tick_age <= self.TICK_FRESHNESS_SECONDS else "STALE"
+                )
             return {
                 "provider_id": "DHAN",
                 "status": self._status,
-                "market_data_status": (
-                    ("RECEIVING" if self._last_accepted_tick_at is not None else "AWAITING_FIRST_TICK")
-                    if self._status == "CONNECTED" else self._status
-                ),
+                "market_data_status": market_data_status,
                 "readiness": self.settings.readiness,
                 "auto_start_enabled": self.settings.auto_start,
                 "subscribed_instruments": self._subscribed_count,
