@@ -159,7 +159,7 @@ def test_live_feed_runner_fails_closed_without_subscription():
 
 def test_live_feed_runner_fails_closed_without_verified_mappings(monkeypatch):
     monkeypatch.setattr(
-        "app.providers.dhan_live_feed.get_enabled_underlyings",
+        "app.providers.dhan_live_feed.get_live_feed_underlyings",
         lambda: [SimpleNamespace(exchange="NSE", symbol="NIFTY")],
     )
     instrument_repository = Mock()
@@ -220,7 +220,7 @@ def test_live_feed_runner_does_not_count_initial_connection_as_reconnect():
 def test_latest_verified_tick_is_cached_when_downstream_queue_is_full(monkeypatch):
     FakeFeed.instances.clear()
     monkeypatch.setattr(
-        "app.providers.dhan_live_feed.get_enabled_underlyings",
+        "app.providers.dhan_live_feed.get_live_feed_underlyings",
         lambda: [SimpleNamespace(exchange="NSE", symbol="NIFTY")],
     )
     instrument_repository = Mock()
