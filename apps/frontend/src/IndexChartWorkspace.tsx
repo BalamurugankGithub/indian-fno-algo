@@ -10,7 +10,8 @@ import { calculateNiftyHeadline, isNseMarketSessionOpen, loadLastCompletedNiftyS
 type Quote = { timestamp: string; received_at?: string | null; last_price: string; open?: string | null; high?: string | null; low?: string | null; close?: string | null; cumulative_volume?: number | null };
 type IndexQuote = { instrument_id: string; symbol: string; display_name: string; exchange: string; quote: Quote | null };
 type QuoteResponse = { provider_id: string; feed_status: string; market_data_status?: string; subscription_mode?: string; accepted_ticks: number; connection_count: number; last_message_at?: string | null; last_accepted_tick_at?: string | null; quotes: IndexQuote[] };
-type Candle = { instrument_id: string; interval: string; timestamp: string; open: string; high: string; low: string; close: string; volume: number; source: string };
+type Candle = { instrument_id: string; interval: string; timestamp: string; open: string; high: string; low: string; close: string; volume: number | null; source: string; volume_available?: boolean };
+type LiveCandleResponse = { instrument_id: string; interval: string; candles: Candle[]; forming: boolean; volume_available: boolean; worker_status: string };
 type CandleResponse = { instrument_id: string; interval: string; count: number; candles: Candle[]; source_interval?: string; request_batches?: number; available_history_start?: string; available_history_end?: string; requested_history_start?: string; requested_history_end?: string; documented_retention_start?: string; timezone?: string };
 type RangeKey = ChartRange;
 const intervals = NIFTY_CHART_CONFIG.supportedIntervals;
@@ -82,6 +83,8 @@ export default function IndexChartWorkspace({ selectedInstrumentId = "NSE:NIFTY:
   const [refreshing, setRefreshing] = useState(false);
   const chartEngineRef = useRef<ChartEngineHandle | null>(null);
   const chartRequestRef = useRef(0);
+  const liveCandleTimestampsRef = useRef<Set<string>>(new Set());
+  const liveCandleRequestRef = useRef(0);
   const chartBars = useMemo(() => normalizeChartBars(candles), [candles]);
 
   const selected = quotes?.quotes.find(q => q.instrument_id === selectedId) ?? quotes?.quotes.find(q => q.symbol.toUpperCase() === "NIFTY") ?? null;
@@ -126,7 +129,7 @@ export default function IndexChartWorkspace({ selectedInstrumentId = "NSE:NIFTY:
   const loadCandles = useCallback(async () => {
     if (!instrumentId) return;
     const requestId = ++chartRequestRef.current;
-    setChartLoading(true); setChartError(""); setHovered(null); setCoverage(""); setCandles([]);
+    setChartLoading(true); setChartError(""); setHovered(null); setCoverage(""); setCandles([]); liveCandleTimestampsRef.current = new Set();
     try {
       const today = new Date();
       let from = rangeStart(range, requestInterval, today);
@@ -182,7 +185,44 @@ export default function IndexChartWorkspace({ selectedInstrumentId = "NSE:NIFTY:
   }, [refreshQuotes]);
   useEffect(() => { void loadCandles(); }, [loadCandles]);
 
-  const onRefresh = async () => { setRefreshing(true); await Promise.all([refreshQuotes(), loadCandles()]); setRefreshing(false); };
+  const refreshLiveCandles = useCallback(async () => {
+    if (!instrumentId) return;
+    const requestId = ++liveCandleRequestRef.current;
+    const today = new Date();
+    const from = rangeStart(range, requestInterval, today);
+    const to = istDate(today);
+    const params = new URLSearchParams({
+      instrument_id: instrumentId, interval: requestInterval,
+      start: toIsoIst(from), end: toIsoIst(to, true),
+    });
+    try {
+      const result = await getJson<LiveCandleResponse>(`/api/v1/market-data/live-candles?${params.toString()}`);
+      if (requestId !== liveCandleRequestRef.current) return;
+      const liveCandles = result.candles.map(candle => ({
+        ...candle,
+        volume: result.volume_available ? candle.volume : null,
+        volume_available: result.volume_available,
+      }));
+      const liveTimestamps = new Set(liveCandles.map(candle => candle.timestamp));
+      setCandles(current => {
+        const historical = current.filter(candle => !liveCandleTimestampsRef.current.has(candle.timestamp));
+        const merged = new Map(historical.map(candle => [candle.timestamp, candle]));
+        for (const candle of liveCandles) merged.set(candle.timestamp, candle);
+        liveCandleTimestampsRef.current = liveTimestamps;
+        return [...merged.values()].sort((a, b) => a.timestamp.localeCompare(b.timestamp));
+      });
+    } catch {
+      // Keep the last confirmed chart data if the optional live-candle endpoint is unavailable.
+    }
+  }, [instrumentId, range, requestInterval]);
+
+  useEffect(() => {
+    void refreshLiveCandles();
+    const timer = window.setInterval(() => void refreshLiveCandles(), 2000);
+    return () => { window.clearInterval(timer); liveCandleRequestRef.current += 1; };
+  }, [refreshLiveCandles]);
+
+  const onRefresh = async () => { setRefreshing(true); await Promise.all([refreshQuotes(), loadCandles(), refreshLiveCandles()]); setRefreshing(false); };
   const setLatest = () => chartEngineRef.current?.scrollToLatest();
   const zoomTimeScale = (factor: number) => chartEngineRef.current?.zoomTimeScale(factor);
   const switchChartMode = () => {
@@ -233,7 +273,7 @@ export default function IndexChartWorkspace({ selectedInstrumentId = "NSE:NIFTY:
       <ChartToolbar config={NIFTY_CHART_CONFIG} mode={mode} interval={interval} range={range} theme={theme} placement="bottom" onModeChange={switchChartMode} onIntervalChange={value => setInterval(value as (typeof intervals)[number])} onRangeChange={setRange} onZoom={zoomTimeScale} onFit={resetView} onAutoScale={() => chartEngineRef.current?.autoScale()} onLatest={setLatest} onFullscreen={() => void toggleFullscreen()} />
       <div className="chart-navigation-footer"><span>{candles.length.toLocaleString("en-IN")} bars · {requestInterval.toUpperCase()} data · Dhan historical API · IST</span><span>{coverage ? "Coverage: " + coverage : ""}</span><span>Dhan {quotes?.subscription_mode ?? "feed"} · {quotes?.accepted_ticks?.toLocaleString("en-IN") ?? "—"} accepted ticks</span><span>{chartUpdated ? `Updated ${chartUpdated.toLocaleTimeString("en-IN")}` : "Not loaded"}</span></div>
     </div>
-    {mode === "candles" && <div className="terminal-panel index-candle-table"><div className="panel-heading"><div><span className="eyebrow">RECENT BAR DATA</span><h3>Latest candles</h3></div><span className="muted tiny">Latest 12 returned candles</span></div><div className="table-scroll"><table className="data-table"><thead><tr><th>Time (IST)</th><th>Open</th><th>High</th><th>Low</th><th>Close</th><th>Volume</th></tr></thead><tbody>{candles.slice(-12).reverse().map(c => <tr key={c.timestamp}><td>{new Date(c.timestamp).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })}</td><td>{fmt(c.open)}</td><td>{fmt(c.high)}</td><td>{fmt(c.low)}</td><td className={Number(c.close) >= Number(c.open) ? "up" : "down"}>{fmt(c.close)}</td><td>{fmt(c.volume, 0)}</td></tr>)}{!candles.length && <tr><td colSpan={6} className="empty-cell">No candles returned for this selection.</td></tr>}</tbody></table></div></div>}
+    {mode === "candles" && <div className="terminal-panel index-candle-table"><div className="panel-heading"><div><span className="eyebrow">RECENT BAR DATA</span><h3>Latest candles</h3></div><span className="muted tiny">Latest 12 returned candles</span></div><div className="table-scroll"><table className="data-table"><thead><tr><th>Time (IST)</th><th>Open</th><th>High</th><th>Low</th><th>Close</th><th>Volume</th></tr></thead><tbody>{candles.slice(-12).reverse().map(c => <tr key={c.timestamp}><td>{new Date(c.timestamp).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })}</td><td>{fmt(c.open)}</td><td>{fmt(c.high)}</td><td>{fmt(c.low)}</td><td className={Number(c.close) >= Number(c.open) ? "up" : "down"}>{fmt(c.close)}</td><td>{c.volume_available === false ? "—" : fmt(c.volume, 0)}</td></tr>)}{!candles.length && <tr><td colSpan={6} className="empty-cell">No candles returned for this selection.</td></tr>}</tbody></table></div></div>}
     <p className="footnote">Historical candles are fetched from DhanHQ using the operator-verified index mapping. The chart never generates placeholder prices. Intraday retention is subject to Dhan's current API availability and account permissions. Charting powered by <a href="https://www.tradingview.com/lightweight-charts/" target="_blank" rel="noreferrer">TradingView Lightweight Charts</a>. Live order execution is not part of this screen.</p>
   </section>;
 }
