@@ -95,9 +95,10 @@ class DhanCandleIngestionWorker:
                 self._pending.extend(aggregator.flush(now))
 
     def _persist_pending(self) -> None:
-        if not self._pending or monotonic() < self._next_retry_at:
-            return
-        batch = list(self._pending)[: self.batch_size]
+        with self._lock:
+            if not self._pending or monotonic() < self._next_retry_at:
+                return
+            batch = list(self._pending)[: self.batch_size]
         try:
             result = self.candle_repository.save_candles(batch, self.enabled_underlyings)
         except ValueError:
