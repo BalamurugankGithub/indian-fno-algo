@@ -151,6 +151,7 @@ class DhanMarketFeedRunner:
             if self._connection_count > 0:
                 self._reconnect_count += 1
             self._connection_count += 1
+            self._last_accepted_tick_at = None
             self._status = "CONNECTED"
             self._last_error = None
 
