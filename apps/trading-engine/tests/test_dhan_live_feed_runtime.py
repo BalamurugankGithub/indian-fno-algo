@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from unittest.mock import Mock
 from types import SimpleNamespace
 
@@ -121,6 +121,8 @@ def test_live_feed_runner_starts_only_with_verified_instruments_and_emits_ticks(
     assert feed.instruments == [(0, "999", 15)]
     assert runner.status()["subscription_mode"] == "LTP"
     assert runner.status()["status"] == "CONNECTED"
+    assert runner.status()["market_data_status"] == "AWAITING_FIRST_TICK"
+    assert runner.status()["last_accepted_tick_at"] is None
 
     feed.emit(b"valid-packet")
     tick = runner.get_tick(timeout=0.1)
@@ -129,6 +131,8 @@ def test_live_feed_runner_starts_only_with_verified_instruments_and_emits_ticks(
     assert quote.bid_price == tick.bid_price
     assert quote.bid_quantity == 120 and quote.ask_quantity == 140
     assert runner.status()["accepted_ticks"] == 1
+    assert runner.status()["market_data_status"] == "RECEIVING"
+    assert runner.status()["last_accepted_tick_at"] is not None
     assert runner.status()["quote_queue_size"] == 0
 
     subscribed = runner.set_option_chain_instruments({"NSE:NIFTY:OPT:CALL"})
@@ -181,6 +185,14 @@ def test_live_feed_runner_fails_closed_without_verified_mappings(monkeypatch):
     feed_factory.assert_not_called()
 
 
+def test_live_feed_runner_marks_old_market_ticks_stale():
+    runner = DhanMarketFeedRunner(settings=ready_settings(), feed_factory=FakeFeed)
+    runner._on_connect(None)
+    runner._last_accepted_tick_at = datetime.now(timezone.utc) - timedelta(seconds=16)
+
+    assert runner.status()["market_data_status"] == "STALE"
+
+
 def test_live_feed_runner_redacts_credentials_from_errors():
     runner = DhanMarketFeedRunner(
         settings=ready_settings(),
@@ -207,6 +219,7 @@ def test_live_feed_runner_tracks_sdk_reconnect_callbacks():
     assert status["status"] == "CONNECTED"
     assert status["connection_count"] == 2
     assert status["reconnect_count"] == 1
+    assert status["market_data_status"] == "AWAITING_FIRST_TICK"
 
 
 def test_live_feed_runner_does_not_count_initial_connection_as_reconnect():

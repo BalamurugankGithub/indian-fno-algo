@@ -258,9 +258,15 @@ def latest_market_quotes() -> dict:
     return {
         "provider_id": "DHAN",
         "feed_status": feed.get("status", "UNKNOWN"),
+        "market_data_status": feed.get("market_data_status", "UNKNOWN"),
+        "subscription_mode": feed.get("subscription_mode", "UNKNOWN"),
         "connection_count": feed.get("connection_count", 0),
+        "reconnect_count": feed.get("reconnect_count", 0),
         "accepted_ticks": feed.get("accepted_ticks", 0),
+        "rejected_packets": feed.get("rejected_packets", 0),
         "last_message_at": feed.get("last_message_at"),
+        "last_accepted_tick_at": feed.get("last_accepted_tick_at"),
+        "last_error": feed.get("last_error"),
         "quotes": quotes,
         "live_order_execution": "DISABLED",
     }
