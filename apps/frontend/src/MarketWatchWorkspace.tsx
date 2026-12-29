@@ -33,7 +33,8 @@ export default function MarketWatchWorkspace({ onOpenChart }: { onOpenChart: (in
   const item = data?.quotes.find(isNifty);
   const quote = item?.quote ?? null;
   const age = quote ? Math.max(0, now - new Date(quote.received_at || quote.timestamp).getTime()) : null;
-  const live = (data?.market_data_status === "RECEIVING" || (!data?.market_data_status && data?.feed_status === "CONNECTED")) && age !== null && age <= 5000;\n  const feedLabel = data?.market_data_status ?? (live ? "RECEIVING" : data?.feed_status ?? "DISCONNECTED");
+  const live = (data?.market_data_status === "RECEIVING" || (!data?.market_data_status && data?.feed_status === "CONNECTED")) && age !== null && age <= 5000;
+  const feedLabel = data?.market_data_status ?? (live ? "RECEIVING" : data?.feed_status ?? "DISCONNECTED");
   const sessionOpen = isNseMarketSessionOpen(new Date(now));
 
   useEffect(() => {
