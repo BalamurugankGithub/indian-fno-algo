@@ -36,6 +36,6 @@ export default function ChartToolbar({
       <div className="chart-control-group terminal-range-controls"><span>DATE RANGE</span>{config.supportedRanges.map(value => <button key={value} className={range === value ? "chart-chip active" : "chart-chip"} onClick={() => onRangeChange(value)}>{value}</button>)}</div>
     </>}
     <div className="chart-control-group"><span>ZOOM</span><button className="chart-chip" onClick={() => onZoom(0.7)} aria-label="Zoom in">＋ Zoom in</button><button className="chart-chip" onClick={() => onZoom(1.4)} aria-label="Zoom out">－ Zoom out</button><button className="chart-chip" onClick={onFit}>Fit / Reset</button></div>
-    {mode === "candles" && <div className="chart-control-group"><span>DISPLAY</span><span className="chart-theme-label">APP THEME · {theme.toUpperCase()}</span><button className="chart-chip" onClick={onAutoScale}>Auto scale</button><button className="chart-chip" onClick={onLatest}>Latest</button><button className="chart-chip" onClick={onFullscreen}>Exit full screen</button></div>}
+    {mode === "candles" && <div className="chart-control-group"><span>DISPLAY</span><span className="chart-theme-label">APP THEME · {theme.toUpperCase()}</span><button className="chart-chip" onClick={onAutoScale}>Auto scale</button><button className="chart-chip" onClick={onLatest}>Latest</button><button className="chart-chip" onClick={onFullscreen}>Toggle full screen</button></div>}
   </div>;
 }
