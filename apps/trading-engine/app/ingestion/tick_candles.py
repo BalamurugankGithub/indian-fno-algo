@@ -162,6 +162,13 @@ class TickCandleAggregator:
                 self._current.pop(instrument_id, None)
         return finalized
 
+    def open_candles(self) -> list[Candle]:
+        """Return snapshots of forming bars without closing or persisting them."""
+        return [
+            self._finalize(instrument_id, bar)
+            for instrument_id, bar in sorted(self._current.items())
+        ]
+
     def status(self) -> dict:
         return {
             "interval": self.interval.value,
