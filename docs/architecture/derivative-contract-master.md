@@ -8,6 +8,8 @@ sizes or tick sizes.
 
 ## Canonical CSV
 
+The canonical contract CSV upload remains available for controlled registration. Contract metadata used by the application must originate from Dhan; the retired NSE-specific raw contract-master importer is not part of this workflow.
+
 The contract-master upload uses these exact columns:
 
 `instrument_id,exchange,segment,instrument_type,trading_symbol,underlying_symbol,expiry_date,strike_price,option_type,lot_size,tick_size,is_active`
@@ -21,8 +23,8 @@ The contract-master upload uses these exact columns:
   canonical ID so it is excluded from lookup and future candle imports.
 - Contracts omitted from an uploaded file are not automatically deactivated;
   send explicit inactive rows for contracts that should be retired.
-- The contract master must be refreshed from an authorized source; retain source,
-  retrieval timestamp and source-file checksum in the operational ingestion record.
+- Refresh contract metadata from Dhan's instrument master and retain its source,
+  retrieval timestamp and checksum in the provider-master import records.
 
 ## API
 
