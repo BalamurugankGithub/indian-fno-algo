@@ -15,6 +15,9 @@ from app.storage.postgres_candles import PostgresCandleRepository
 from app.universe import get_enabled_underlyings
 
 
+DHAN_REQUEST_CODES = {"LTP": MarketFeed.Ticker, "QUOTE": MarketFeed.Quote, "FULL": MarketFeed.Full}
+
+
 class RawDhanMarketFeed(MarketFeed):
     """Use the official SDK's connection/subscription lifecycle but retain raw packets."""
 
@@ -73,6 +76,7 @@ class DhanMarketFeedRunner:
         self._reconnect_count = 0
         self._latest_ticks = {}
         self._base_instrument_ids: set[str] = set()
+        self._base_request_codes: dict[str, int] = {}
         self._option_chain_instrument_ids: set[str] = set()
 
     def start(self) -> bool:
@@ -95,11 +99,14 @@ class DhanMarketFeedRunner:
         enabled = get_enabled_underlyings()
         active_ids = self.instrument_repository.get_active_instrument_ids(enabled)
         self.tick_service.refresh_verified_mappings(active_ids)
-        base_instrument_ids = {
-            f"{item.exchange}:{item.symbol}:INDEX" for item in enabled
+        base_request_codes = {
+            f"{item.exchange}:{item.symbol}:INDEX": DHAN_REQUEST_CODES[item.market_data_mode]
+            for item in enabled
         }
+        base_instrument_ids = set(base_request_codes)
         instruments = self.tick_service.subscription_instruments(
-            request_code=MarketFeed.Full, instrument_ids=base_instrument_ids
+            instrument_ids=base_instrument_ids,
+            request_codes=base_request_codes,
         )
         if len(instruments) != len(base_instrument_ids):
             with self._lock:
@@ -128,6 +135,7 @@ class DhanMarketFeedRunner:
         with self._lock:
             self._feed = feed
             self._base_instrument_ids = set(base_instrument_ids)
+            self._base_request_codes = dict(base_request_codes)
             self._option_chain_instrument_ids.clear()
             self._subscribed_count = len(instruments)
             self._status = "CONNECTING"
@@ -288,7 +296,12 @@ class DhanMarketFeedRunner:
                 "subscribed_instruments": self._subscribed_count,
                 "base_index_subscriptions": len(self._base_instrument_ids),
                 "option_chain_subscriptions": len(self._option_chain_instrument_ids),
-                "subscription_mode": "SELECTIVE_FULL_DEPTH",
+                "subscription_mode": (
+                    next((name for name, code in DHAN_REQUEST_CODES.items()
+                          if code in set(self._base_request_codes.values())), "UNKNOWN")
+                    if len(set(self._base_request_codes.values())) == 1
+                    else ("MIXED" if self._base_request_codes else "NONE")
+                ),
                 "connection_count": self._connection_count,
                 "reconnect_count": self._reconnect_count,
                 "verified_mapping_count": self.tick_service.verified_mapping_count,
