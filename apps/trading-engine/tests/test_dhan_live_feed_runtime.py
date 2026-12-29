@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from unittest.mock import Mock
 from types import SimpleNamespace
 
@@ -183,6 +183,14 @@ def test_live_feed_runner_fails_closed_without_verified_mappings(monkeypatch):
     assert runner.start() is False
     assert runner.status()["status"] == "WAITING_FOR_VERIFIED_INDEX_MAPPINGS"
     feed_factory.assert_not_called()
+
+
+def test_live_feed_runner_marks_old_market_ticks_stale():
+    runner = DhanMarketFeedRunner(settings=ready_settings(), feed_factory=FakeFeed)
+    runner._on_connect(None)
+    runner._last_accepted_tick_at = datetime.now(timezone.utc) - timedelta(seconds=16)
+
+    assert runner.status()["market_data_status"] == "STALE"
 
 
 def test_live_feed_runner_redacts_credentials_from_errors():
