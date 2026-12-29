@@ -92,11 +92,13 @@ export default function IndexChartWorkspace({ selectedInstrumentId = "NSE:NIFTY:
   const instrumentId = selected?.instrument_id ?? selectedId;
   const selectedQuote = selected?.quote ?? null;
   const quoteAge = ageMs(selectedQuote);
-  const live = (quotes?.market_data_status === "RECEIVING" || (!quotes?.market_data_status && quotes?.feed_status === "CONNECTED")) && quoteAge !== null && quoteAge <= 5000;
+  const sessionOpen = isNseMarketSessionOpen();
+  // A fresh cached quote must not be treated as the current market price after
+  // the NSE session closes. Use the final confirmed historical candle instead.
+  const live = sessionOpen && (quotes?.market_data_status === "RECEIVING" || (!quotes?.market_data_status && quotes?.feed_status === "CONNECTED")) && quoteAge !== null && quoteAge <= 5000;
   const feedLabel = quotes?.market_data_status ?? (live ? "RECEIVING" : quotes?.feed_status ?? "DISCONNECTED");
   const latest = candles[candles.length - 1] ?? null;
   const activeBar = hovered ?? chartBars[chartBars.length - 1] ?? null;
-  const sessionOpen = isNseMarketSessionOpen();
   const [dailySession, setDailySession] = useState<DailySessionValue | null>(null);
   const headline = calculateNiftyHeadline(selectedQuote, live, dailySession);
   const headlinePrice = headline.price;
@@ -265,7 +267,7 @@ export default function IndexChartWorkspace({ selectedInstrumentId = "NSE:NIFTY:
       <ChartHoverReadout instrumentLabel={selected?.display_name ?? NIFTY_CHART_CONFIG.displayName} exchange={selected?.exchange ?? NIFTY_CHART_CONFIG.exchange} mode={mode} bar={activeBar} currencySymbol="₹" timezone={NIFTY_CHART_CONFIG.timezone} />
       {chartLoading && <div className="chart-message">Loading genuine {requestInterval.toUpperCase()} data from DhanHQ…</div>}
       {chartError && !chartLoading && <div className="chart-error" role="alert">{chartError}</div>}
-      <ChartEngine ref={chartEngineRef} bars={chartBars} config={NIFTY_CHART_CONFIG} mode={mode} theme={theme} range={range} interval={requestInterval} priceLine={selectedQuote?.last_price != null ? Number(selectedQuote.last_price) : latest?.close != null ? Number(latest.close) : null} priceLineTitle={selectedQuote ? "LTP" : "Last"} onCrosshairMove={setHovered} />
+      <ChartEngine ref={chartEngineRef} bars={chartBars} config={NIFTY_CHART_CONFIG} mode={mode} theme={theme} range={range} interval={requestInterval} priceLine={live && selectedQuote?.last_price != null ? Number(selectedQuote.last_price) : latest?.close != null ? Number(latest.close) : null} priceLineTitle={live ? "LTP" : "Close"} onCrosshairMove={setHovered} />
       <ChartToolbar config={NIFTY_CHART_CONFIG} mode={mode} interval={interval} range={range} theme={theme} placement="bottom" onModeChange={switchChartMode} onIntervalChange={value => setInterval(value as (typeof intervals)[number])} onRangeChange={setRange} onZoom={zoomTimeScale} onFit={resetView} onAutoScale={() => chartEngineRef.current?.autoScale()} onLatest={setLatest} onFullscreen={() => void toggleFullscreen()} />
       <div className="chart-navigation-footer"><span>{candles.length.toLocaleString("en-IN")} bars · {requestInterval.toUpperCase()} data · Dhan historical API · IST</span><span>{coverage ? "Coverage: " + coverage : ""}</span><span>Dhan {quotes?.subscription_mode ?? "feed"} · {quotes?.accepted_ticks?.toLocaleString("en-IN") ?? "—"} accepted ticks</span><span>{chartUpdated ? `Updated ${chartUpdated.toLocaleTimeString("en-IN")}` : "Not loaded"}</span></div>
     </div>
