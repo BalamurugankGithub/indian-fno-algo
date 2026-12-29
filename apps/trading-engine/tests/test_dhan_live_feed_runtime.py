@@ -211,6 +211,7 @@ def test_live_feed_runner_tracks_sdk_reconnect_callbacks():
     assert status["status"] == "CONNECTED"
     assert status["connection_count"] == 2
     assert status["reconnect_count"] == 1
+    assert status["market_data_status"] == "AWAITING_FIRST_TICK"
 
 
 def test_live_feed_runner_does_not_count_initial_connection_as_reconnect():
