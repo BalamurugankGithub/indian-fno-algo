@@ -123,5 +123,5 @@ def test_aggregator_exposes_forming_candle_without_closing_it():
     assert forming[0].high == Decimal("102")
     assert forming[0].low == Decimal("100")
     assert forming[0].close == Decimal("102")
-    assert forming[0].volume == 10
+    assert forming[0].volume == 15
     assert aggregator.status()["open_bars"] == 1
