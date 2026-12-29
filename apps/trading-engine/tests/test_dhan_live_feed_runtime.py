@@ -5,6 +5,7 @@ from types import SimpleNamespace
 from app.contracts.market_tick import MarketTick
 from app.providers.dhan import DhanSettings
 from app.providers.dhan_live_feed import DhanMarketFeedRunner
+from app.universe import UnderlyingConfig
 
 
 NOW = datetime.now(timezone.utc)
@@ -61,11 +62,10 @@ class FakeTickService:
     def refresh_verified_mappings(self, instrument_ids):
         self.instrument_ids = instrument_ids
 
-    def subscription_instruments(self, *, request_code, instrument_ids=None):
-        self.request_code = request_code
+    def subscription_instruments(self, *, request_code=21, instrument_ids=None, request_codes=None):
         selected = self.instrument_ids if instrument_ids is None else instrument_ids
         return [
-            (*self.mapping[canonical_id], request_code)
+            (*self.mapping[canonical_id], (request_codes or {}).get(canonical_id, request_code))
             for canonical_id in sorted(selected)
             if canonical_id in self.mapping
         ]
@@ -100,7 +100,7 @@ def test_live_feed_runner_starts_only_with_verified_instruments_and_emits_ticks(
     FakeFeed.instances.clear()
     monkeypatch.setattr(
         "app.providers.dhan_live_feed.get_enabled_underlyings",
-        lambda: [SimpleNamespace(exchange="NSE", symbol="NIFTY")],
+        lambda: [UnderlyingConfig(symbol="NIFTY", display_name="NIFTY 50", exchange="NSE")],
     )
     instrument_repository = Mock()
     instrument_repository.get_active_instrument_ids.return_value = {
@@ -118,9 +118,8 @@ def test_live_feed_runner_starts_only_with_verified_instruments_and_emits_ticks(
     assert runner.start() is True
     feed = FakeFeed.instances[-1]
     assert feed.version == "v2"
-    assert feed.instruments == [(0, "999", 21)]
-    assert tick_service.request_code == 21
-    assert runner.status()["subscription_mode"] == "SELECTIVE_FULL_DEPTH"
+    assert feed.instruments == [(0, "999", 15)]
+    assert runner.status()["subscription_mode"] == "LTP"
     assert runner.status()["status"] == "CONNECTED"
 
     feed.emit(b"valid-packet")
