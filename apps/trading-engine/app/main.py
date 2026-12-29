@@ -1091,6 +1091,57 @@ def get_market_data_candles(
     }
 
 
+@app.get("/api/v1/market-data/live-candles")
+def get_live_market_data_candles(
+    instrument_id: str,
+    interval: CandleInterval,
+    start: datetime,
+    end: datetime,
+    limit: int = Query(default=50000, ge=1, le=50000),
+) -> dict:
+    """Return persisted and forming Dhan tick-aggregated candles for a chart range."""
+    if instrument_id not in _registered_instrument_ids():
+        raise HTTPException(status_code=404, detail="Unknown instrument_id")
+    if start.tzinfo is None or start.utcoffset() is None or end.tzinfo is None or end.utcoffset() is None:
+        raise HTTPException(status_code=422, detail="start and end must include timezone offsets")
+    if start >= end:
+        raise HTTPException(status_code=422, detail="start must be earlier than end")
+
+    try:
+        stored = PostgresCandleRepository().get_candles(
+            instrument_id=instrument_id, interval=interval.value,
+            start=start, end=end, limit=limit,
+        )
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except psycopg.Error as exc:
+        raise HTTPException(status_code=503, detail="Live candle database query failed") from exc
+
+    # This endpoint is specifically for the live Dhan tick-aggregation path.
+    # Historical Dhan API candles remain the source for the rest of the chart.
+    live = [candle for candle in stored if candle.source.value == "BROKER"]
+    worker = getattr(app.state, "dhan_candle_worker", None)
+    forming = worker.live_candles(
+        interval=interval.value, instrument_id=instrument_id
+    ) if worker is not None else []
+    live_by_timestamp = {candle.timestamp: candle for candle in live}
+    for candle in forming:
+        if start.astimezone(timezone.utc) <= candle.timestamp < end.astimezone(timezone.utc):
+            live_by_timestamp[candle.timestamp] = candle
+    candles = [live_by_timestamp[key] for key in sorted(live_by_timestamp)]
+    return {
+        "instrument_id": instrument_id,
+        "interval": interval.value,
+        "count": len(candles),
+        "candles": [candle.model_dump(mode="json") for candle in candles],
+        "forming": any(candle.timestamp in {item.timestamp for item in forming} for candle in candles),
+        # Dhan IDX_I LTP packets do not include traded volume. A zero is stored
+        # for schema compatibility, but the UI must display volume as unavailable.
+        "volume_available": False,
+        "worker_status": worker.status().get("status") if worker is not None else "NOT_RUNNING",
+    }
+
+
 @app.get("/api/v1/market-data/history")
 async def get_dhan_index_history(
     instrument_id: str,
