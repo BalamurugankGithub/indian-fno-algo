@@ -63,8 +63,9 @@ The Python engine provides configurable EMA, Wilder RSI, India-session VWAP and 
 
 ## Derivative contract master
 
-The contract-master workflow validates provider/exchange-supplied derivative
-metadata before persisting it. Use `POST /api/v1/contracts/import/validate`
+The canonical contract-master workflow validates Dhan-sourced derivative
+metadata before persisting it. The retired NSE raw contract-master and Bhavcopy
+import APIs are not part of the application. Use `POST /api/v1/contracts/import/validate`
 to preview a CSV and `POST /api/v1/contracts/import` to transactionally
 upsert valid contracts. Query active exact contracts with
 `GET /api/v1/contracts?underlying=NIFTY&instrument_type=OPTION&option_type=CE`.
