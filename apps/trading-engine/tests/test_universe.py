@@ -6,9 +6,9 @@ from pydantic import ValidationError
 from app.universe import UnderlyingUniverse, get_enabled_underlyings, load_universe
 
 
-def test_default_universe_enables_only_nifty_and_banknifty():
+def test_default_universe_enables_only_nifty_for_initial_live_feed_milestone():
     enabled = {item.symbol for item in get_enabled_underlyings()}
-    assert enabled == {"NIFTY", "BANKNIFTY"}
+    assert enabled == {"NIFTY"}
 
 
 def test_sensex_is_preconfigured_for_future_enablement():
@@ -16,6 +16,7 @@ def test_sensex_is_preconfigured_for_future_enablement():
     sensex = next(item for item in universe.underlyings if item.symbol == "SENSEX")
     assert sensex.exchange == "BSE"
     assert sensex.enabled is False
+    assert sensex.market_data_mode == "LTP"
 
 
 def test_universe_rejects_duplicate_symbols():
