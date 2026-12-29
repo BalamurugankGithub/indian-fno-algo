@@ -3,12 +3,14 @@ import json
 import pytest
 from pydantic import ValidationError
 
-from app.universe import UnderlyingUniverse, get_enabled_underlyings, load_universe
+from app.universe import UnderlyingUniverse, get_enabled_underlyings, get_live_feed_underlyings, load_universe
 
 
-def test_default_universe_enables_only_nifty_for_initial_live_feed_milestone():
+def test_default_universe_keeps_supported_indices_available_but_streams_only_nifty():
     enabled = {item.symbol for item in get_enabled_underlyings()}
-    assert enabled == {"NIFTY"}
+    live_feed = {item.symbol for item in get_live_feed_underlyings()}
+    assert enabled == {"NIFTY", "BANKNIFTY"}
+    assert live_feed == {"NIFTY"}
 
 
 def test_sensex_is_preconfigured_for_future_enablement():
@@ -17,6 +19,9 @@ def test_sensex_is_preconfigured_for_future_enablement():
     assert sensex.exchange == "BSE"
     assert sensex.enabled is False
     assert sensex.market_data_mode == "LTP"
+    banknifty = next(item for item in universe.underlyings if item.symbol == "BANKNIFTY")
+    assert banknifty.enabled is True
+    assert banknifty.live_feed_enabled is False
 
 
 def test_universe_rejects_duplicate_symbols():
