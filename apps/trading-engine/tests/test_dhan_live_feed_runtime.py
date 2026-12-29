@@ -121,6 +121,8 @@ def test_live_feed_runner_starts_only_with_verified_instruments_and_emits_ticks(
     assert feed.instruments == [(0, "999", 15)]
     assert runner.status()["subscription_mode"] == "LTP"
     assert runner.status()["status"] == "CONNECTED"
+    assert runner.status()["market_data_status"] == "AWAITING_FIRST_TICK"
+    assert runner.status()["last_accepted_tick_at"] is None
 
     feed.emit(b"valid-packet")
     tick = runner.get_tick(timeout=0.1)
@@ -129,6 +131,8 @@ def test_live_feed_runner_starts_only_with_verified_instruments_and_emits_ticks(
     assert quote.bid_price == tick.bid_price
     assert quote.bid_quantity == 120 and quote.ask_quantity == 140
     assert runner.status()["accepted_ticks"] == 1
+    assert runner.status()["market_data_status"] == "RECEIVING"
+    assert runner.status()["last_accepted_tick_at"] is not None
     assert runner.status()["quote_queue_size"] == 0
 
     subscribed = runner.set_option_chain_instruments({"NSE:NIFTY:OPT:CALL"})
