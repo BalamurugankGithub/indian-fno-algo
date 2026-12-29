@@ -190,8 +190,8 @@ export default function IndexChartWorkspace({ selectedInstrumentId = "NSE:NIFTY:
     if (!instrumentId) return;
     const requestId = ++liveCandleRequestRef.current;
     const today = new Date();
-    const from = rangeStart(range, requestInterval, today);
     const to = istDate(today);
+    const from = to;
     const params = new URLSearchParams({
       instrument_id: instrumentId, interval: requestInterval,
       start: toIsoIst(from), end: toIsoIst(to, true),
@@ -218,7 +218,7 @@ export default function IndexChartWorkspace({ selectedInstrumentId = "NSE:NIFTY:
     } catch {
       // Keep the last confirmed chart data if the optional live-candle endpoint is unavailable.
     }
-  }, [instrumentId, range, requestInterval]);
+  }, [instrumentId, requestInterval]);
 
   useEffect(() => {
     void refreshLiveCandles();
