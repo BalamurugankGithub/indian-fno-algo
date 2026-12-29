@@ -294,9 +294,8 @@ class DhanMarketFeedRunner:
                 "provider_id": "DHAN",
                 "status": self._status,
                 "market_data_status": (
-                    "RECEIVING" if self._last_accepted_tick_at is not None
-                    else "AWAITING_FIRST_TICK" if self._status == "CONNECTED"
-                    else self._status
+                    ("RECEIVING" if self._last_accepted_tick_at is not None else "AWAITING_FIRST_TICK")
+                    if self._status == "CONNECTED" else self._status
                 ),
                 "readiness": self.settings.readiness,
                 "auto_start_enabled": self.settings.auto_start,
