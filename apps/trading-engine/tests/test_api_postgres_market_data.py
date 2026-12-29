@@ -124,7 +124,7 @@ def test_multi_candle_sample_import_and_retrieval_round_trip():
 
 def test_live_candles_endpoint_returns_persisted_and_forming_bars(monkeypatch):
     live_csv = HEADER + (
-        "NSE:NIFTY:INDEX,5m,2026-12-23T09:15:00+05:30,25000,25020,24990,25010,0,BROKER\\n"
+        "NSE:NIFTY:INDEX,5m,2026-12-23T09:15:00+05:30,25000,25020,24990,25010,0,BROKER\n"
     )
     imported = client.post(
         "/api/v1/market-data/import", content=live_csv,
