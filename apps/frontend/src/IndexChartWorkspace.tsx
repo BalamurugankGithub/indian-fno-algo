@@ -88,7 +88,8 @@ export default function IndexChartWorkspace({ selectedInstrumentId = "NSE:NIFTY:
   const instrumentId = selected?.instrument_id ?? selectedId;
   const selectedQuote = selected?.quote ?? null;
   const quoteAge = ageMs(selectedQuote);
-  const live = (quotes?.market_data_status === "RECEIVING" || (!quotes?.market_data_status && quotes?.feed_status === "CONNECTED")) && quoteAge !== null && quoteAge <= 5000;\n  const feedLabel = quotes?.market_data_status ?? (live ? "RECEIVING" : quotes?.feed_status ?? "DISCONNECTED");
+  const live = (quotes?.market_data_status === "RECEIVING" || (!quotes?.market_data_status && quotes?.feed_status === "CONNECTED")) && quoteAge !== null && quoteAge <= 5000;
+  const feedLabel = quotes?.market_data_status ?? (live ? "RECEIVING" : quotes?.feed_status ?? "DISCONNECTED");
   const latest = candles[candles.length - 1] ?? null;
   const activeBar = hovered ?? chartBars[chartBars.length - 1] ?? null;
   const sessionOpen = isNseMarketSessionOpen();
