@@ -99,7 +99,7 @@ def ready_settings(**overrides):
 def test_live_feed_runner_starts_only_with_verified_instruments_and_emits_ticks(monkeypatch):
     FakeFeed.instances.clear()
     monkeypatch.setattr(
-        "app.providers.dhan_live_feed.get_enabled_underlyings",
+        "app.providers.dhan_live_feed.get_live_feed_underlyings",
         lambda: [UnderlyingConfig(symbol="NIFTY", display_name="NIFTY 50", exchange="NSE")],
     )
     instrument_repository = Mock()
