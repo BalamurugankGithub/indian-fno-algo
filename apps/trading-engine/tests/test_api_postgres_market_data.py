@@ -124,13 +124,20 @@ def test_multi_candle_sample_import_and_retrieval_round_trip():
 
 def test_live_candles_endpoint_returns_persisted_and_forming_bars(monkeypatch):
     live_csv = HEADER + (
-        "NSE:NIFTY:INDEX,5m,2026-12-23T09:15:00+05:30,25000,25020,24990,25010,0,BROKER\n"
+        "NSE:NIFTY:INDEX,5m,2026-12-23T09:15:00+05:30,25000,25020,24990,25010,0,SIMULATED\n"
     )
     imported = client.post(
         "/api/v1/market-data/import", content=live_csv,
         headers={"Content-Type": "text/csv"},
     )
     assert imported.status_code == 200
+    # The upload endpoint intentionally forbids asserting broker provenance.
+    # Mark this integration fixture as a broker candle directly in the test DB.
+    with psycopg.connect(DATABASE_URL) as connection:
+        connection.execute(
+            "UPDATE candles SET source = %s WHERE instrument_id = %s AND interval = %s",
+            ("BROKER", "NSE:NIFTY:INDEX", "5m"),
+        )
 
     from app.contracts.market_data import Candle
     from datetime import datetime, timezone
