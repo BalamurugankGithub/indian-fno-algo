@@ -107,3 +107,21 @@ def test_aggregator_rejects_weekends_and_nse_fo_holidays():
     assert status["closed_market_ticks"] == 3
     assert status["accepted_ticks"] == 0
     assert status["open_bars"] == 0
+
+
+
+def test_aggregator_exposes_forming_candle_without_closing_it():
+    aggregator = TickCandleAggregator("1m")
+    aggregator.on_tick(make_tick(9, 15, "100", 100, 5))
+    aggregator.on_tick(make_tick(9, 15, "102", 110, 5, second=30))
+
+    forming = aggregator.open_candles()
+
+    assert len(forming) == 1
+    assert forming[0].interval == "1m"
+    assert forming[0].open == Decimal("100")
+    assert forming[0].high == Decimal("102")
+    assert forming[0].low == Decimal("100")
+    assert forming[0].close == Decimal("102")
+    assert forming[0].volume == 15
+    assert aggregator.status()["open_bars"] == 1

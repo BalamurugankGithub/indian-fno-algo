@@ -119,3 +119,61 @@ def test_multi_candle_sample_import_and_retrieval_round_trip():
         Decimal("25030"),
         Decimal("25020"),
     ]
+
+
+
+def test_live_candles_endpoint_returns_persisted_and_forming_bars(monkeypatch):
+    live_csv = HEADER + (
+        "NSE:NIFTY:INDEX,5m,2026-12-23T09:15:00+05:30,25000,25020,24990,25010,0,SIMULATED\n"
+    )
+    imported = client.post(
+        "/api/v1/market-data/import", content=live_csv,
+        headers={"Content-Type": "text/csv"},
+    )
+    assert imported.status_code == 200
+    # The upload endpoint intentionally forbids asserting broker provenance.
+    # Mark this integration fixture as a broker candle directly in the test DB.
+    with psycopg.connect(DATABASE_URL) as connection:
+        connection.execute(
+            "UPDATE candles SET source = %s WHERE instrument_id = %s AND interval = %s",
+            ("BROKER", "NSE:NIFTY:INDEX", "5m"),
+        )
+
+    from app.contracts.market_data import Candle
+    from datetime import datetime, timezone
+
+    forming = Candle(
+        instrument_id="NSE:NIFTY:INDEX", interval="5m",
+        timestamp=datetime(2026, 12, 23, 3, 50, tzinfo=timezone.utc),
+        open=Decimal("25010"), high=Decimal("25030"),
+        low=Decimal("25005"), close=Decimal("25025"),
+        volume=0, source="BROKER",
+    )
+
+    class FakeWorker:
+        def live_candles(self, *, interval, instrument_id):
+            assert interval == "5m"
+            assert instrument_id == "NSE:NIFTY:INDEX"
+            return [forming]
+
+        def status(self):
+            return {"status": "RUNNING"}
+
+    monkeypatch.setattr(app.state, "dhan_candle_worker", FakeWorker(), raising=False)
+    response = client.get(
+        "/api/v1/market-data/live-candles",
+        params={
+            "instrument_id": "NSE:NIFTY:INDEX", "interval": "5m",
+            "start": "2026-12-23T03:40:00Z", "end": "2026-12-23T04:00:00Z",
+        },
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["count"] == 2
+    assert payload["forming"] is True
+    assert payload["volume_available"] is False
+    assert payload["worker_status"] == "RUNNING"
+    assert [row["timestamp"] for row in payload["candles"]] == [
+        "2026-12-23T03:45:00Z", "2026-12-23T03:50:00Z",
+    ]

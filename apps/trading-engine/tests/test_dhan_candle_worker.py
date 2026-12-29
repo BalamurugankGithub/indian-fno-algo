@@ -157,3 +157,20 @@ def test_worker_does_not_aggregate_old_ltt_from_a_fresh_quote_packet():
 
     assert worker.status()["stale_trade_ticks"] == 1
     assert worker.status()["pending_candles"] == 0
+
+
+
+def test_worker_exposes_pending_and_forming_live_candles_by_instrument_and_interval():
+    worker = DhanCandleIngestionWorker(
+        FakeFeedRunner(), candle_repository=FakeCandleRepository(),
+        enabled_underlyings=["NIFTY"], intervals=["1m"],
+    )
+    worker._aggregate(tick(15, "100", 100))
+    worker._aggregate(tick(16, "101", 105))
+
+    # The second tick closes the first bar and starts the next one.
+    live = worker.live_candles(interval="1m", instrument_id="NSE:NIFTY:INDEX")
+    assert len(live) == 2
+    assert [candle.close for candle in live] == [Decimal("100"), Decimal("101")]
+    assert worker.live_candles(interval="5m", instrument_id="NSE:NIFTY:INDEX") == []
+    assert worker.live_candles(interval="1m", instrument_id="NSE:BANKNIFTY:INDEX") == []
