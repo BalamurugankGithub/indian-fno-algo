@@ -85,12 +85,14 @@ class DhanCandleIngestionWorker:
                 with self._lock:
                     self._stale_trade_ticks += 1
                 return
-        for aggregator in self.aggregators.values():
-            self._pending.extend(aggregator.on_tick(tick))
+        with self._lock:
+            for aggregator in self.aggregators.values():
+                self._pending.extend(aggregator.on_tick(tick))
 
     def _flush_closed_bars(self, now: datetime) -> None:
-        for aggregator in self.aggregators.values():
-            self._pending.extend(aggregator.flush(now))
+        with self._lock:
+            for aggregator in self.aggregators.values():
+                self._pending.extend(aggregator.flush(now))
 
     def _persist_pending(self) -> None:
         if not self._pending or monotonic() < self._next_retry_at:
@@ -172,6 +174,26 @@ class DhanCandleIngestionWorker:
                 self._status = "STOPPED_WITH_PENDING"
             else:
                 self._status = "STOPPED"
+
+    def live_candles(self, *, interval: str, instrument_id: str) -> list[Candle]:
+        """Return queued completed bars and the current forming bar for one index."""
+        selected = next((
+            aggregator for key, aggregator in self.aggregators.items()
+            if key.value == interval
+        ), None)
+        if selected is None:
+            return []
+        with self._lock:
+            queued = [
+                candle for candle in self._pending
+                if candle.interval.value == interval and candle.instrument_id == instrument_id
+            ]
+            forming = [
+                candle for candle in selected.open_candles()
+                if candle.instrument_id == instrument_id
+            ]
+            by_timestamp = {candle.timestamp: candle for candle in queued + forming}
+            return [by_timestamp[key] for key in sorted(by_timestamp)]
 
     def status(self) -> dict:
         with self._lock:
