@@ -13,6 +13,8 @@ class UnderlyingConfig(BaseModel):
     display_name: str = Field(min_length=1, max_length=80)
     exchange: Literal["NSE", "BSE"]
     enabled: bool = True
+    live_feed_enabled: bool = True
+    market_data_mode: Literal["LTP", "QUOTE", "FULL"] = "LTP"
 
 
 class UnderlyingUniverse(BaseModel):
@@ -38,3 +40,7 @@ def load_universe() -> UnderlyingUniverse:
 
 def get_enabled_underlyings() -> list[UnderlyingConfig]:
     return [item for item in load_universe().underlyings if item.enabled]
+
+
+def get_live_feed_underlyings() -> list[UnderlyingConfig]:
+    return [item for item in get_enabled_underlyings() if item.live_feed_enabled]

@@ -41,20 +41,33 @@ class DhanTickIngestionService:
         return len(mappings)
 
     def subscription_instruments(
-        self, *, request_code: int = 21, instrument_ids: set[str] | None = None
+        self,
+        *,
+        request_code: int = 21,
+        instrument_ids: set[str] | None = None,
+        request_codes: dict[str, int] | None = None,
     ) -> list[tuple[int, str, int]]:
-        """Return verified provider subscription tuples, optionally for a canonical subset."""
+        """Resolve verified IDs into Dhan subscriptions with per-instrument modes.
+
+        request_code remains the default for contract subscriptions. Index
+        configurations can supply request_codes so spot indices use LTP mode
+        while derivative contracts continue to use full-depth mode.
+        """
         if request_code not in {15, 17, 21}:
             raise ValueError("Unsupported Dhan v2 subscription request code")
+        selected_request_codes = request_codes or {}
+        if any(code not in {15, 17, 21} for code in selected_request_codes.values()):
+            raise ValueError("Unsupported per-instrument Dhan v2 subscription request code")
+
         with self._lock:
             selected = [
-                (segment, security_id)
+                (segment, security_id, canonical_id)
                 for (segment, security_id), canonical_id in self._instrument_mapping.items()
                 if instrument_ids is None or canonical_id in instrument_ids
             ]
             return [
-                (segment, str(security_id), request_code)
-                for segment, security_id in sorted(selected)
+                (segment, str(security_id), selected_request_codes.get(canonical_id, request_code))
+                for segment, security_id, canonical_id in sorted(selected)
             ]
 
     @property

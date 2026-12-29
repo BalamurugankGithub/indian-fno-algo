@@ -5,19 +5,25 @@
       "symbol": "NIFTY",
       "display_name": "NIFTY 50",
       "exchange": "NSE",
-      "enabled": true
+      "enabled": true,
+      "live_feed_enabled": true,
+      "market_data_mode": "LTP"
     },
     {
       "symbol": "BANKNIFTY",
       "display_name": "NIFTY BANK",
       "exchange": "NSE",
-      "enabled": true
+      "enabled": true,
+      "live_feed_enabled": false,
+      "market_data_mode": "LTP"
     },
     {
       "symbol": "SENSEX",
       "display_name": "S&P BSE SENSEX",
       "exchange": "BSE",
-      "enabled": false
+      "enabled": false,
+      "live_feed_enabled": false,
+      "market_data_mode": "LTP"
     }
   ]
 }
