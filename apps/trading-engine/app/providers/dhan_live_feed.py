@@ -12,7 +12,7 @@ from app.providers.dhan import DhanSettings
 from app.providers.dhan_tick_ingestion import DhanTickIngestionService
 from app.storage.provider_mappings import ProviderInstrumentMappingRepository
 from app.storage.postgres_candles import PostgresCandleRepository
-from app.universe import get_enabled_underlyings
+from app.universe import get_live_feed_underlyings
 
 
 DHAN_REQUEST_CODES = {"LTP": MarketFeed.Ticker, "QUOTE": MarketFeed.Quote, "FULL": MarketFeed.Full}
@@ -96,11 +96,11 @@ class DhanMarketFeedRunner:
                 self._status = "AUTO_START_DISABLED"
                 return False
 
-        enabled = get_enabled_underlyings()
+        enabled = get_live_feed_underlyings()
         active_ids = self.instrument_repository.get_active_instrument_ids(enabled)
         self.tick_service.refresh_verified_mappings(active_ids)
         base_request_codes = {
-            f"{item.exchange}:{item.symbol}:INDEX": DHAN_REQUEST_CODES[item.market_data_mode]
+            f"{item.exchange}:{item.symbol}:INDEX": DHAN_REQUEST_CODES[getattr(item, "market_data_mode", "LTP")]
             for item in enabled
         }
         base_instrument_ids = set(base_request_codes)
