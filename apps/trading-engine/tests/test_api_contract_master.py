@@ -35,3 +35,18 @@ def test_contract_master_validation_requires_csv_content_type():
         headers={"Content-Type": "application/json"},
     )
     assert response.status_code == 415
+
+
+def test_retired_nse_import_endpoints_are_not_registered():
+    contract_master = client.post(
+        "/api/v1/nse/fo-contract-masters/import",
+        content=b"",
+        headers={"Content-Type": "application/gzip"},
+    )
+    bhavcopy = client.post(
+        "/api/v1/nse/fo-bhavcopies/import",
+        content=b"",
+        headers={"Content-Type": "application/zip"},
+    )
+    assert contract_master.status_code == 404
+    assert bhavcopy.status_code == 404
