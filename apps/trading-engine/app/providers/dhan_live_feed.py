@@ -67,6 +67,7 @@ class DhanMarketFeedRunner:
         self._status = "NOT_STARTED"
         self._last_error: str | None = None
         self._last_message_at: datetime | None = None
+        self._last_accepted_tick_at: datetime | None = None
         self._accepted_ticks = 0
         self._rejected_packets = 0
         self._dropped_ticks = 0
@@ -205,6 +206,7 @@ class DhanMarketFeedRunner:
         # a downstream bounded worker queue is temporarily full.
         with self._lock:
             self._latest_ticks[tick.instrument_id] = tick
+            self._last_accepted_tick_at = datetime.now(timezone.utc)
         # Keep an independent bounded stream for quote-based paper execution.
         # Candle aggregation consumes the ordinary tick queue and may ignore
         # an old last-trade timestamp while the received bid/ask is still fresh.
@@ -291,6 +293,11 @@ class DhanMarketFeedRunner:
             return {
                 "provider_id": "DHAN",
                 "status": self._status,
+                "market_data_status": (
+                    "RECEIVING" if self._last_accepted_tick_at is not None
+                    else "AWAITING_FIRST_TICK" if self._status == "CONNECTED"
+                    else self._status
+                ),
                 "readiness": self.settings.readiness,
                 "auto_start_enabled": self.settings.auto_start,
                 "subscribed_instruments": self._subscribed_count,
@@ -311,6 +318,7 @@ class DhanMarketFeedRunner:
                 "quote_queue_size": self._quote_ticks.qsize(),
                 "dropped_quote_ticks": self._dropped_quote_ticks,
                 "last_message_at": self._last_message_at,
+                "last_accepted_tick_at": self._last_accepted_tick_at,
                 "last_error": self._last_error,
                 "credentials_exposed": False,
                 "order_execution": "DISABLED",
